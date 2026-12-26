@@ -81,7 +81,7 @@ Two more views:
 ## Connections
 
 - **Wi-Fi:** open the page from the device, as described in [Get started](#get-started).
-- **USB:** experimental. The hosted version of the page can talk to the controller over a USB data cable, in Chrome or Edge on a desktop computer. It cannot transfer files, so it does less than the Wi-Fi connection. See [docs/USB.md](docs/USB.md).
+- **USB:** experimental. The [hosted version of the page](https://williamqwu.github.io/automatrix-wled/) can talk to the controller over a USB data cable, in Chrome or Edge on a desktop computer. It cannot transfer files, so it does less than the Wi-Fi connection. See [docs/USB.md](docs/USB.md).
 
 ## Manual tools
 
