@@ -1,0 +1,49 @@
+# Builds the page, runs the tests, keeps the file to upload as an artifact and, on the default
+# branch, publishes the hosted version to GitHub Pages (Settings > Pages > Source: GitHub Actions).
+name: build
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-dev.txt
+      # Headless Chrome needs unprivileged user namespaces for its sandbox.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: python tools/check_privacy.py
+      - run: python tools/build.py --sizes
+      - run: python tools/check_i18n.py
+      - run: python tools/jsrun.py unit
+      - run: python tests/test_mock.py
+      - run: python tests/test_devcheck.py
+      - run: python tests/test_e2e.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: automatrix
+          path: |
+            dist/automatrix.htm.gz
+            dist/automatrix-zh.js.gz
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref_name == github.event.repository.default_branch && github.event_name == 'push'
+        with:
+          path: dist/site
+  pages:
+    if: github.ref_name == github.event.repository.default_branch && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

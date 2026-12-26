@@ -1,0 +1,13 @@
+# Private or generated; never commit.
+backup/
+report/
+studio/
+dist/
+tests/out/
+__pycache__/
+*.pyc
+.claude/
+.privacy-deny
+# Raw footage for the demo; the edited result is docs/images/demo.gif.
+video-demo*.mp4
+.DS_Store

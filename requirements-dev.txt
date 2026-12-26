@@ -1,0 +1,6 @@
+# Tools and tests only. The page itself has no dependencies.
+requests
+websocket-client
+aiohttp
+Pillow
+numpy
