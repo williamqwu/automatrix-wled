@@ -126,5 +126,5 @@ This is an independent project. It is not affiliated with the panel's designer o
 ## Acknowledgements
 
 - [WLED](https://github.com/wled/WLED), the firmware this page relies on, and its PixelForge tool.
-- [Henning](https://makerworld.com/en/@RLF.X), the designer of the [panel model on MakerWorld](https://makerworld.com/en/models/3502183-matrix-light-panel-for-16x16-led-matrix-aryo-node#profileId-4000749.
-- [Doublewood](https://makerworld.com/en/@doublewood/upload), for generously providing the hardware used for development and testing.
+- [Henning](https://makerworld.com/en/@RLF.X), the designer of the [panel model on MakerWorld](https://makerworld.com/en/models/3502183-matrix-light-panel-for-16x16-led-matrix-aryo-node#profileId-4000749).
+- [doublewood](https://makerworld.com/en/@doublewood/upload), for generously providing the hardware used for development and testing.
