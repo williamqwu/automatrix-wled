@@ -695,6 +695,8 @@ def preset_edit_keeps_the_preset_and_its_file():
 
 
 # ---- 10. settings ----
+# Changing the language reloads the page. For a moment the new document has no root element, so the
+# waits below must not assume one.
 def settings(b, label="Settings"):
     press(b, label, "#top")
     b.wait_for("document.querySelector('#dlg').open")
@@ -706,7 +708,7 @@ def settings_language_and_panel():
         ready(b)
         settings(b)
         choose(b, "#dlg select", "zh")
-        b.wait_for("document.documentElement.lang == 'zh' && !!document.querySelector('#drop')")
+        b.wait_for("(document.documentElement || {}).lang == 'zh' && !!document.querySelector('#drop')")
         for s in ("\u76d1\u63a7", "\u5236\u4f5c", "\u9884\u8bbe", "\u8bbe\u7f6e", "\u5df2\u8fde\u63a5"):
             assert s in text(b, "#top"), f"{ascii(s)} missing in the top bar"
         assert "Settings" not in text(b, "body")
@@ -716,7 +718,7 @@ def settings_language_and_panel():
         assert english == [], f"English on the Chinese monitor: {english}"
         settings(b, "\u8bbe\u7f6e")
         choose(b, "#dlg select", "en")
-        b.wait_for("document.documentElement.lang == 'en' && !!document.querySelector('#drop')")
+        b.wait_for("(document.documentElement || {}).lang == 'en' && !!document.querySelector('#drop')")
         assert "Settings" in text(b, "#top")
         # The front plate changes what is suggested for the same picture.
         load(b, "photo_duck.png")
@@ -748,7 +750,7 @@ def settings_say_that_the_chinese_file_is_missing():
         # English can be chosen, and then nothing is missing.
         m.set(fail_next=None)
         choose(b, "#dlg select", "en")
-        b.wait_for("document.documentElement.lang == 'en' && !!document.querySelector('#drop')")
+        b.wait_for("(document.documentElement || {}).lang == 'en' && !!document.querySelector('#drop')")
         ready(b)
         settings(b)
         assert "automatrix-zh" not in text(b, "#dlg"), text(b, "#dlg")
