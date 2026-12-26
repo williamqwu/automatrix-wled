@@ -32,12 +32,9 @@ You need the panel (one 16×16 WS2812B matrix on an ESP32) and a current web bro
 1. **Build the panel.** Print and assemble the model from MakerWorld, linked above.
 2. **Set up WLED.** Put WLED 16.0 or later on the ESP32 with the [WLED web installer](https://install.wled.me/) and connect it to your Wi-Fi as the [WLED getting-started guide](https://kno.wled.ge/basics/getting-started/) describes. The matrix's data input (the end marked DIN) goes to one GPIO of the ESP32: enter that same GPIO, and a length of 256, in WLED under Config > LED & Hardware. The device used for development uses GPIO 4. Then set up the 16×16 matrix under Config > 2D Configuration.
 3. **Add this page.** If your panel already runs WLED, this is the only step:
-   1. Download `automatrix.htm.gz` from the [releases page](../../releases). Do not unpack it.
+   1. Download `automatrix.htm.gz` from the [latest release](../../releases/latest). Do not unpack it.
    2. Open `http://<device-ip>/edit` and upload the file there. `<device-ip>` is the address you type to open WLED.
    3. Open `http://<device-ip>/automatrix.htm`.
-
-> [!IMPORTANT]
-> There is no release yet. Until there is one, build the file yourself; see [Development](#development).
 
 The page follows the browser's language on the first visit; you can switch in Settings. For Chinese, also upload `automatrix-zh.js.gz`, which holds the Chinese texts.
 
