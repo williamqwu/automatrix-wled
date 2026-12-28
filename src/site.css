@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Copyright The Automatrix Authors */
+/* What only the hosted page shows: its first screen, and the sample mode. Flat 2.0 like the rest. */
+#land { max-width: 940px; margin: 6px auto; gap: 14px; }
+#land h1 { margin: 0; font-size: 26px; line-height: 1.2; }
+#land h2 { font-size: 15px; }
+#land p, .fig, ol { margin: 0; }
+#land a.btn { text-decoration: none; }
+ol { padding-left: 20px; }
+.hero { grid-template-columns: minmax(0, 1fr) auto; gap: 16px 28px; align-items: center; padding: 22px; }
+.lead { font-size: 17px; }
+.fig { display: grid; grid-template-columns: 128px auto 128px; gap: 8px 10px; align-items: center; }
+.fig canvas { width: 128px; border-radius: 4px; }
+.fig figcaption { grid-column: 1 / -1; text-align: center; }
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+.ways input { flex: 1; }
+.tag { margin-left: 4px; padding: 1px 6px; border: 1px solid var(--l); border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--m); }
+.tag.ok { border-color: var(--ok); color: var(--ok); }
+/* sample mode: nothing of a device to show, and nothing to try on */
+.demo #side, .demo #stat, .demo .tab[value=monitor], .demo #try, .demo #st3, .demo #rb, .demo label:has(#pid) { display: none; }
+.demo #main { grid-column: 1 / -1; }
+/* the status that pushed Settings to the right is gone */
+.demo #top > .btn { margin-left: auto; }
+@media (max-width: 760px) { .hero { grid-template-columns: minmax(0, 1fr); } }

@@ -3,8 +3,8 @@
 # Copyright The Automatrix Authors
 """Check that a WLED device offers everything Automatrix relies on.
 
-    python tools/devcheck.py --host <device-ip>            # read-only
-    python tools/devcheck.py --host <device-ip> --write    # plus a round trip that cleans up after itself
+    python tools/devcheck.py --host <device>            # read-only
+    python tools/devcheck.py --host <device> --write    # plus a round trip that cleans up after itself
 
 AUTOMATRIX_HOST can be set instead of --host. Prints one line per check; exit code 0 or 1.
 

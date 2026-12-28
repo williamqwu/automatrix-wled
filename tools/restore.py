@@ -3,10 +3,10 @@
 # Copyright The Automatrix Authors
 """Write a backup made by backup.py back to a WLED device.
 
-    python tools/restore.py --host <device-ip>                        # dry run: only list what would be done
-    python tools/restore.py --host <device-ip> --apply                # restore pictures and presets.json
-    python tools/restore.py --host <device-ip> --apply --with-config  # also cfg.json; the device restarts
-    python tools/restore.py backup/<timestamp> --host <device-ip> --apply
+    python tools/restore.py --host <device>                        # dry run: only list what would be done
+    python tools/restore.py --host <device> --apply                # restore pictures and presets.json
+    python tools/restore.py --host <device> --apply --with-config  # also cfg.json; the device restarts
+    python tools/restore.py backup/<timestamp> --host <device> --apply
 
 The environment variable AUTOMATRIX_HOST can be set instead of --host.
 
@@ -41,7 +41,7 @@ def main():
     ap.add_argument("--with-config", action="store_true", help="also restore cfg.json (the device restarts)")
     args = ap.parse_args()
     if not args.host:
-        ap.error("no device address: pass --host <device-ip> or set AUTOMATRIX_HOST")
+        ap.error("no device address: pass --host <device> or set AUTOMATRIX_HOST")
     sys.stdout.reconfigure(errors="backslashreplace")
 
     bdir = args.backup

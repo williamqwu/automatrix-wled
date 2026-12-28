@@ -204,7 +204,7 @@ const SerialLink = (() => {
           try {
             if (depth) { /* somebody is using the line */ }
             else if (Date.now() >= due) { due = Date.now() + 2500; const j = await state(); if (on === h) h.si(j); }
-            else if (Date.now() - last > REPRIME) { const f = await link.read(); if (on === h) h.live(f); }
+            else if (h.live && Date.now() - last > REPRIME) { const f = await link.read(); if (on === h) h.live(f); }
           } catch (e) { /* api.seen tells how long the device has been silent */ }
           await sleep(T.poll);
         }

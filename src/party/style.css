@@ -1,0 +1,93 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Copyright The Automatrix Authors */
+/* The Party page, made for a phone held upright. Flat 2.0 like the main page: flat surfaces, 1 px
+   lines, 4 px radius, one accent. Only the board looks like light. */
+:root { --b: #f4f5f7; --s: #fff; --l: #d5d9e0; --t: #1f2328; --m: #5f6b7a; --a: #2a6fdb; --at: #fff; --bad: #c5221f; --ok: #1a7f37; }
+@media (prefers-color-scheme: dark) {
+  :root { --b: #17191d; --s: #202329; --l: #353a43; --t: #e6e8eb; --m: #9aa3af; --a: #6ea8fe; --at: #0f1114; --bad: #ff8f88; --ok: #5fd38d; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; font: 16px/1.4 system-ui, "Segoe UI", sans-serif; background: var(--b); color: var(--t); overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--a) !important; outline-offset: 2px; }
+h2 { margin: 0 0 12px; font-size: 16px; }
+a { color: var(--a); }
+
+/* A column as high as the screen: the board takes what the rest leaves and is as large a square as
+   fits there, so that nothing has to be scrolled while drawing. */
+#party { display: flex; flex-direction: column; gap: 10px; height: 100vh; height: 100dvh; max-width: 760px; margin: auto; padding: 10px; user-select: none; -webkit-user-select: none; }
+header { display: flex; align-items: center; gap: 10px; }
+#dev { flex: 1; font-size: 18px; }
+#dev::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--ok); vertical-align: middle; }
+#dev.off::after { background: var(--bad); }
+#time { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* the score: a number in each team's colour */
+#score { display: flex; gap: 4px; }
+#score b { min-width: 30px; padding: 2px 6px; border-radius: 4px; text-align: center; font-variant-numeric: tabular-nums; }
+#word { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid var(--l); border-radius: 4px; background: var(--s); text-align: left; cursor: pointer; }
+#word b { font-size: 20px; overflow-wrap: anywhere; }
+/* the rule card of this drawing */
+#card { display: grid; gap: 2px; padding: 6px 12px; border: 1px solid var(--l); border-left: 3px solid var(--a); border-radius: 4px; background: var(--s); text-align: left; cursor: pointer; }
+#wrap { flex: 1 1 0; min-height: 120px; display: grid; place-items: center; container-type: size; }
+#sq { position: relative; width: 100%; aspect-ratio: 1; }
+@supports (width: 1cqw) { #sq { width: min(100cqw, 100cqh); } }
+#pad { display: block; width: 100%; height: 100%; border-radius: 4px; background: #0b0c0e; touch-action: none; cursor: crosshair; }
+#lens { position: absolute; z-index: 2; width: 92px; height: 92px; border: 2px solid #fff; border-radius: 50%; pointer-events: none; }
+#ink { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; width: 100%; max-width: 520px; margin: auto; }
+#ink button { aspect-ratio: 1; min-width: 0; padding: 0; border: 1px solid var(--l); border-radius: 50%; cursor: pointer; }
+#ink button[aria-checked=true] { box-shadow: 0 0 0 2px var(--b), 0 0 0 5px var(--t); }
+/* the eraser: black, struck through */
+#ink .rub { background-image: linear-gradient(135deg, transparent 46%, #fff 46%, #fff 54%, transparent 54%) !important; }
+/* light charades: six effects and three sliders in the place of the board */
+#cards { display: grid; gap: 10px; align-content: center; width: 100%; max-width: 520px; height: 100%; padding: 2px; overflow: hidden auto; }
+#cards > * { min-width: 0; }
+.fxs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fxs .btn { min-height: 52px; padding: 6px; overflow-wrap: anywhere; }
+#l-more { justify-self: start; }
+/* how much ink is left */
+#tank { height: 8px; border: 1px solid var(--l); border-radius: 4px; background: var(--s); overflow: hidden; }
+#tank i { display: block; height: 100%; background: var(--a); }
+/* the pictures of a flipbook */
+#film { display: flex; gap: 8px; }
+#film .btn { min-width: 44px; }
+#qr { width: 200px; max-width: 100%; image-rendering: pixelated; }
+code { font-size: 15px; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+#acts { display: flex; gap: 10px; }
+#acts .btn { flex: 1; min-width: 0; padding: 14px 4px; font-size: clamp(14px, 4.4vw, 17px); white-space: nowrap; }
+#acts:not(.sc) #undo, #acts:not(.sc) #reveal { flex: 0 1 24%; }
+/* with a score there are up to five buttons: all as wide as each other, on two lines where a label needs them */
+.sc .btn { white-space: normal !important; }
+/* on a phone one team name fits on a line and the other does not: both break before the +1 */
+@media (max-width: 480px) { .sc .team { word-spacing: 9em; } }
+summary { cursor: pointer; font-weight: 600; }
+details > .stack { margin-top: 12px; }
+#note { min-height: 2.8em; }
+
+.btn { padding: 8px 14px; border: 1px solid var(--l); border-radius: 4px; background: var(--s); font-size: 15px; font-weight: 600; box-shadow: 0 1px 1px rgba(0, 0, 0, .08); cursor: pointer; touch-action: manipulation; }
+.pri { border-color: var(--a); background: var(--a); color: var(--at); }
+.team { border-color: transparent; }
+.btn:disabled { opacity: .5; cursor: default; }
+.on { border-color: var(--a); outline: 1px solid var(--a); }
+.hint, small { font-size: 13px; color: var(--m); }
+.bad { color: var(--bad); }
+.stack, #gate { display: grid; gap: 12px; align-content: start; }
+.row, .acts, .chk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chk { min-height: 32px; flex-wrap: nowrap; }
+.acts { justify-content: flex-end; margin-top: 14px; }
+.f { display: grid; gap: 4px; font-size: 14px; }
+select, textarea, input:not([type=checkbox]) { min-width: 0; padding: 8px; border: 1px solid var(--l); border-radius: 4px; background: var(--s); }
+input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--a); }
+input[type=range] { width: 100%; padding: 0; accent-color: var(--a); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; max-height: 50vh; overflow: auto; padding: 2px; }
+.card { display: grid; gap: 4px; min-width: 0; padding: 6px; border: 1px solid var(--l); border-radius: 4px; background: var(--s); font-size: 13px; text-align: left; cursor: pointer; }
+.card canvas { width: 100%; border-radius: 2px; }
+.card[aria-pressed=true] { border-color: var(--a); outline: 2px solid var(--a); }
+#gate { max-width: 420px; margin: 40px auto; padding: 16px; }
+dialog { width: min(520px, 94vw); max-height: 92vh; padding: 16px; border: 1px solid var(--l); border-radius: 4px; background: var(--s); color: var(--t); }
+dialog::backdrop { background: rgba(0, 0, 0, .45); }
+#toasts { position: fixed; right: 10px; bottom: 10px; left: 10px; z-index: 9; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
+.toast { padding: 8px 12px; border: 1px solid var(--l); border-left: 3px solid var(--a); border-radius: 4px; background: var(--s); }
+.toast.bad { border-left-color: var(--bad); }
+.toast.ok { border-left-color: var(--ok); }

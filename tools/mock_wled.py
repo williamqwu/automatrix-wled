@@ -28,7 +28,11 @@ Test switches (not part of WLED)
                        {"no_effects": ["Image"]}      effects missing from this firmware build
                        {"free_blocks": 0}             file system (nearly) full; null = normal
                        {"fail_next": "/upload"}       next request with this path prefix gets HTTP 500;
-                                                      or {"path", "status", "times"}; null = cancel
+                                                      or {"path", "status", "times"}; null = cancel;
+                                                      {"path", "cut": true}: HTTP 200, but only the first part
+                                                      of the answer, as the firmware does now and then
+                       {"drop_ws": 2}                 the next changes that arrive on a socket are ignored without
+                                                      a word, as the firmware does with one in a thousand
                        {"offline_ms": 3000}           drop all connections for a while
                        {"latency_ms": 200}            delay every HTTP answer
                        {"live": true}                 pretend that external live data is shown
@@ -659,7 +663,7 @@ class Server:
 
     def reset(self, fresh):
         self.dev = Device(fresh)
-        self.log, self.fail, self.latency, self.offline_until = [], None, 0, 0
+        self.log, self.fail, self.latency, self.offline_until, self.drop_ws = [], None, 0, 0, 0
 
     def note(self, method, path, body=None, status=None):
         e = {"t": round(self.dev.now(), 3), "method": method, "path": path}
@@ -723,6 +727,9 @@ class Server:
                     elif self.live_ws is ws:
                         self.live_ws = None
                     await self.send(ws, {"success": True})
+                elif self.drop_ws > 0:
+                    self.drop_ws -= 1
+                    self.note("WS", "dropped", o)
                 else:
                     self.change(o)
                     await self.send(ws, self.si() if o.get("v") else {"success": True})
@@ -816,11 +823,16 @@ class Server:
             res = web.Response(headers={"Access-Control-Max-Age": "7200"})
         elif entry and self.fail and req.path.startswith(self.fail["path"]):
             await req.read()
-            status = self.fail["status"]
+            status, cut = self.fail["status"], self.fail.get("cut")
             self.fail["times"] -= 1
             if self.fail["times"] <= 0:
                 self.fail = None
-            res = web.Response(status=status, text="Simulated failure")
+            if cut:
+                whole = (await handler(req)).body
+                res = web.Response(body=whole[:len(whole) * 6 // 10], content_type="application/json")
+                entry["cut"] = True
+            else:
+                res = web.Response(status=status, text="Simulated failure")
         else:
             try:
                 res = await handler(req)
@@ -957,7 +969,7 @@ class Server:
 
     async def mock_set(self, req):
         o, d = json.loads(await req.text()), self.dev
-        known = {"ver", "maxpwr", "matrix", "no_effects", "free_blocks", "fail_next", "offline_ms", "latency_ms", "live"}
+        known = {"ver", "maxpwr", "matrix", "no_effects", "free_blocks", "fail_next", "offline_ms", "latency_ms", "live", "drop_ws"}
         if set(o) - known:
             raise BadRequest(f"unknown switch: {', '.join(sorted(set(o) - known))}")
         if "ver" in o:
@@ -976,6 +988,8 @@ class Server:
             self.fail = f and {"status": 500, "times": 1, **f}
         if "latency_ms" in o:
             self.latency = o["latency_ms"]
+        if "drop_ws" in o:
+            self.drop_ws = int(o["drop_ws"])
         if "live" in o:
             d.live = bool(o["live"])
         self.changed()

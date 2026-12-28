@@ -6,6 +6,23 @@ Sources are marked: **[source]** read in the WLED v16.0.1 source, **[measured]**
 device through the operating system's serial port, **[untested]** not tried on hardware. The Web Serial
 code itself has so far only run against a simulated port (`tests/unit/serial.test.js`).
 
+## What you can do over USB
+
+USB is the limited way in: WLED does not transfer files or its settings over USB, and its preset list
+cannot be read there. [Ways to connect](INSTALL.md#ways-to-connect) compares it with the page on the
+device.
+
+- A still picture is saved as a preset that carries its own pixels, into the preset number you choose.
+  The effect you tried with it is not saved. When that number already holds a preset, the panel shows
+  it and the page asks before it replaces it.
+- Presets are switched by number: `+` and `−` look for the next number that has a preset, and the
+  presets saved from this browser are listed by name.
+- No animations, folders or playlists; no list of presets and no editing; no backup, restore or
+  clean-up; the current limit cannot be changed.
+- Opening the USB port can restart the controller.
+
+The rest of this file is for developers.
+
 ## Requirements
 
 - Chrome or Edge on a desktop computer, and a page served over https (or from localhost).
@@ -86,11 +103,30 @@ written to the preset file as sent, so it can carry the pixels in `seg[0].i`. [s
   pixels set by the same command. [source] The preset therefore does not name an effect. If segment 0 has a
   different size or orientation when the preset is loaded, or at start-up, the picture may come up black.
 - Switching the light off and on releases the frozen pixels, and the segment's effect takes over. [source]
-- The request overwrites whatever is stored under that id. USB cannot read presets, so the caller must ask.
+- The request overwrites whatever is stored under that id. USB cannot read presets, so the caller must ask:
+  the hosted page first asks for the preset by its number (see below), and saves over one that answers
+  only after the user confirmed.
+
+## Switching presets [untested]
+
+The preset list is a file, so it cannot be read. A preset can still be asked for by its number with `{"ps":N}`.
+WLED applies a preset after it has answered the request, and a number without a preset changes nothing
+[source], so the page asks for the state again shortly afterwards: when `ps` (or `pl`, for a playlist) is the
+number that was asked for, the preset is showing. `UI.seek` in `src/js/58-site.x.js` does this, and `+` and `−`
+in the side panel use it to find the next number that has a preset, over twelve numbers at most. The request is
+always for one number: a relative request such as "next preset" could be applied twice when it is repeated.
+
+The numbers that were found, and the names of the presets that were saved from this browser, are kept in the
+browser under the controller's hardware address and offered as buttons. They can be out of date when presets
+were changed from elsewhere; a number that no longer answers is dropped from the list.
+
+So far this has only run against a fake port (`tests/fake_serial.js`, used by `tests/test_e2e.py`).
 
 ## Not possible over USB
 
 No file transfer (so no GIFs and no Image effect), no configuration, and no way to read the effect, palette
-or preset lists. [source] Effect names and flags come from `src/js/45-fxlist.x.js`, generated for WLED 16.0.1.
+or preset lists. [source] The hosted page says what follows from that on its first screen and, once it is
+connected, in a line above the views: a still picture is saved without its effect, presets are switched by
+number, and animations, the preset list, backup and the device's settings need the page on the device. Effect names and flags come from `src/js/45-fxlist.x.js`, generated for WLED 16.0.1.
 When the device reports a different number of effects the list is cut or padded to that number, but the
 names may then be wrong.

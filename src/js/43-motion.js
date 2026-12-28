@@ -224,7 +224,7 @@ const Motion = (() => {
   // layer on top that is about 3/4 of its opacity.
   const soften = r => r.fx < 0 || r.seg.bri < 16 ? null : { ...r, led: r.led * (r.lay == 'b' ? 0.5 : 0.75), seg: { ...r.seg, bri: r.seg.bri >> 1 } };
 
-  return { features, pool, rank, segs, preset, bri, soften };
+  return { features, pool, rank, segs, preset, bri, soften, par, tint };
 })();
 I18N.add({
   'No effect': '不叠加效果',

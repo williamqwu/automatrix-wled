@@ -8,9 +8,9 @@ This tool runs each candidate effect alone on the panel for a few seconds, recor
 boils the frames down to six numbers. The raw numbers go to data/fingerprints.json; the byte table the
 page ships with is generated from that file into src/js/44-fp.js.
 
-    python tools/fingerprint.py --host <device-ip>          # measure what is missing, then write both files
-    python tools/fingerprint.py --host <device-ip> --only "Plasma" --redo --png tests/out/fp
-    python tools/fingerprint.py --host <device-ip> --audio  # the audio-reactive effects, on simulated sound
+    python tools/fingerprint.py --host <device>          # measure what is missing, then write both files
+    python tools/fingerprint.py --host <device> --only "Plasma" --redo --png tests/out/fp
+    python tools/fingerprint.py --host <device> --audio  # the audio-reactive effects, on simulated sound
     python tools/fingerprint.py --emit                      # only regenerate 44-fp.js from the JSON
     python tools/fingerprint.py --raw DIR --recompute       # recompute the numbers from saved recordings
 

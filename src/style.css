@@ -42,7 +42,8 @@ button, input, select { font: inherit; color: inherit; }
 .row, .acts, .chk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .row { align-items: end; }
 canvas { max-width: 256px; }
-.acts { justify-content: flex-end; margin-top: 14px; }
+/* the buttons of a dialog stay in reach when its content is longer than the screen */
+.acts { position: sticky; bottom: -16px; justify-content: flex-end; margin: 14px 0 -16px; padding: 8px 0 16px; background: var(--s); }
 .f { display: grid; gap: 4px; font-size: 13px; }
 select, input:not([type=range], [type=checkbox]) { min-width: 0; padding: 6px 8px; border: 1px solid var(--l); border-radius: 4px; background: var(--s); }
 input[type=range] { width: 100%; margin: 0; }
@@ -57,6 +58,11 @@ input { accent-color: var(--a); }
 .pre .card { padding: 0; border: 0; outline: 0; background: none; }
 .pre .btn { flex: auto; padding: 5px 8px; white-space: nowrap; }
 .two { display: grid; grid-template-columns: 256px minmax(0, 1fr); gap: 14px; align-items: start; }
+/* what will be saved stays in sight above the steps */
+#work > .two { position: sticky; top: 0; z-index: 1; grid-template-columns: 112px minmax(0, 1fr); }
+#batch .card { cursor: default; }
+/* room for a file name on one line */
+#batch .cards { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
 #tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 #lists { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 #health > :first-child { font-weight: 600; }
@@ -67,6 +73,8 @@ b small { font-weight: 400; }
 progress { width: 100%; height: 6px; accent-color: var(--a); }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; max-height: 300px; overflow: auto; overflow-wrap: anywhere; }
 #drop { padding: 20px; border-style: dashed; border-color: var(--m); text-align: center; cursor: pointer; }
+/* once a picture is in, the drop zone makes room */
+#drop:has(~ :is(#work, #batch):not([hidden])) { padding: 8px; }
 .over #drop { border-color: var(--a); color: var(--a); }
 summary { cursor: pointer; }
 dialog { width: min(520px, 94vw); padding: 16px; color: var(--t); }
@@ -82,4 +90,5 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
   #side { grid-template-columns: 104px minmax(0, 1fr); }
   #live { grid-row: span 3; }
   #stat { order: 9; flex-basis: 100%; }
+  #work > .two { position: static; }
 }

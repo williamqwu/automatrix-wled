@@ -44,7 +44,8 @@ const Dev = (() => {
     D.live = { w: f.w, h: f.h, d: f.d, t: now, fps: fpsWin.length > 1 ? (fpsWin.length - 1) / ((now - fpsWin[0]) / 1000) : 0 };
     emit('live', D.live);
   }
-  D.init = async () => {
+  // live = false: the page does not show the live view and does not ask the device for it.
+  D.init = async live => {
     const all = await api.json('/json');
     D.effects = all.effects || []; D.palettes = all.palettes || [];
     onSI(all);
@@ -52,7 +53,7 @@ const Dev = (() => {
     D.cfg = api.caps.cfg ? await api.json('/json/cfg').catch(() => null) : null;
     if (api.caps.files) await D.loadFiles();
     if (api.caps.lists) await D.loadPresets();
-    api.open({ si: onSI, live: onLive });
+    api.open({ si: onSI, live: live !== false && onLive });
     D.online = true; emit('conn', true);
     setInterval(() => {
       const on = Date.now() - api.seen < 8000;
@@ -162,9 +163,9 @@ const Dev = (() => {
   const replaceAll = obj => p => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, obj); };
   D.rollback = snap => D.writePresets(replaceAll(JSON.parse(snap.json)), 'roll back');
   D.playlist = (ids, sec, name) => ({ playlist: { ps: ids, dur: ids.map(() => Math.round(sec * 10)), transition: ids.map(() => 7), repeat: 0, end: 0, r: false }, on: true, n: name });
-  D.makePlaylist = async (ids, sec, name) => {
-    let id;
-    await D.writePresets(p => { id = freeId(p); p[id] = D.playlist(ids, sec, name); }, 'playlist');
+  // id: the playlist that is written again, when it exists already.
+  D.makePlaylist = async (ids, sec, name, id) => {
+    await D.writePresets(p => { id = id || freeId(p); p[id] = D.playlist(ids, sec, name); }, 'playlist');
     await D.apply(id);
     return id;
   };

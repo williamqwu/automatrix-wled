@@ -6,6 +6,7 @@
     python tools/build.py                      # build both targets
     python tools/build.py --sizes              # also print the size of every source file
     python tools/build.py --deploy --host IP   # build, then upload the core page to a WLED device
+    python tools/build.py --deploy --party --host IP   # the same, and the complete Party page too
     python tools/build.py --serve              # build, then serve the hosted page at http://localhost:8765/
                                                # (Web Serial needs https or localhost; works from any folder)
 
@@ -14,7 +15,15 @@ Targets
           dist/automatrix-zh.js(.gz)   its Chinese dictionary, a second file on the device, loaded only
                                        when the language is Chinese; without it the page stays English
     site  dist/site/index.html         the hosted page (https or local file); also includes src/js/*.x.js
-                                       and carries the dictionary inside
+                                       and src/site.css, and carries the dictionary inside
+    party dist/site/party-VERSION.js   the Party page as one script, for the hosted site
+          dist/site/party.html         the Party page of the hosted site, which also connects over USB
+          dist/online/party.htm        the entry page for the device: at most 512 bytes, so it takes no storage
+                                       block; it loads that script from the hosted site and names its checksum
+          dist/party.htm(.gz)          the same page complete in one file, for a device without internet;
+                                       has a storage budget of its own
+          The Party page is built from the modules of src/js that PARTY_COMMON names, then src/party/js/*.js.
+          `__CSS__` in its JavaScript becomes src/party/style.css as a string.
 
 Source conventions the build relies on
     * src/js/*.js are concatenated in file-name order into one <script>; they share one global scope.
@@ -27,7 +36,7 @@ Source conventions the build relies on
     * A dictionary is a statement of its own that starts a line with `I18N.add({` and ends with a line
       `});`. The core build moves these statements out of the page into the dictionary file.
 """
-import argparse, functools, glob, gzip, http.server, os, re, sys, urllib.request, uuid
+import argparse, base64, functools, glob, gzip, hashlib, http.server, json, os, re, sys, urllib.request, uuid
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src")
@@ -35,6 +44,19 @@ DIST = os.path.join(ROOT, "dist")
 BLOCK = 4096
 BUDGET_BLOCKS = 10                      # the core page may use at most this many 4 KB blocks on the device
 DEVICE_FILE = "/automatrix.htm.gz"
+# What the hosted page says of itself where a link preview or a search engine looks.
+SITE_ABOUT = ("Automatrix turns a picture into a tuned preset for a 16×16 WLED LED matrix. "
+              "It is one file on your WLED controller, and everything runs in the browser.")
+PARTY = os.path.join(SRC, "party")
+PARTY_BLOCKS = 14                       # the same for the complete Party page
+PARTY_ENTRY = 512                       # a file of this size or less takes no block on the device
+# The layers of the core page that the Party page is built on.
+PARTY_COMMON = ["00-util.js", "05-i18n.js", "10-gif.js", "20-link.js", "30-device.js", "35-power.js", "39-zh.js",
+                "40-analyze.js", "41-reduce.js", "42-tune.js", "43-motion.js", "44-fp.js"]
+# What the Party page on the hosted site has in addition: the USB connection and its effect list.
+PARTY_SITE = ["21-serial.x.js", "45-fxlist.x.js"]
+# Where the hosted site is published; the entry page loads the Party script from there.
+SITE_URL = os.environ.get("AUTOMATRIX_SITE") or "https://williamqwu.github.io/automatrix-wled/"
 LANG_FILE = "automatrix-zh.js"
 _DICT = re.compile(r"^I18N\.add\(\{.*?\}\);$", re.M | re.S)
 
@@ -191,9 +213,15 @@ def build(target, sizes=False):
     if "</script" in js.lower():
         sys.exit("build: JS must not contain '</script'")
     css = strip_css(read(os.path.join(SRC, "style.css")))
+    if target == "site":
+        # what only the hosted page shows: its first screen
+        css += strip_css(read(os.path.join(SRC, "site.css")))
     html = read(os.path.join(SRC, "index.html"))
     if "/*CSS*/" not in html or "/*JS*/" not in html:
         sys.exit("build: src/index.html must contain the /*CSS*/ and /*JS*/ placeholders")
+    if target == "site":
+        # the hosted page is found and passed on by its address: say what it is where a link preview looks
+        html = html.replace("<title>", '<meta name="description" content="' + SITE_ABOUT + '">\n<title>', 1)
     html = html.replace("/*CSS*/", css).replace("/*JS*/", js)
     html = html.replace("__VERSION__", version).replace("__TARGET__", target)
     raw = html.encode("utf-8")
@@ -223,9 +251,67 @@ def build(target, sizes=False):
     return packed, blocks, gz(lang)
 
 
-def deploy(host, packed, lang):
+def entry_page(src, sri):
+    """The page that loads the Party script from `src` and lets the browser check it against `sri`."""
+    page = read(os.path.join(PARTY, "entry.html")).strip().replace("__SRC__", src).replace("__SRI__", sri)
+    if len(page.encode("utf-8")) > PARTY_ENTRY:
+        sys.exit(f"build: the Party entry page is {len(page.encode('utf-8'))} bytes, more than {PARTY_ENTRY}")
+    return page
+
+
+def sri(data):
+    return "sha384-" + base64.b64encode(hashlib.sha384(data).digest()).decode()
+
+
+def party_js(site, version):
+    """The Party script and its parts. site: with the modules that only the hosted page has (USB)."""
+    files = [os.path.join(SRC, "js", n) for n in PARTY_COMMON + (PARTY_SITE if site else [])] + \
+        [f for f in glob.glob(os.path.join(PARTY, "js", "*.js")) if site or not f.endswith(".x.js")]
+    parts = [(os.path.basename(f), squeeze_js(strip_js(read(f))).strip()) for f in sorted(files, key=os.path.basename)]
+    js = "\n".join(p for _, p in parts if p)
+    css = strip_css(read(os.path.join(PARTY, "style.css")))
+    if "__CSS__" not in js:
+        sys.exit("build: the Party script must contain the __CSS__ placeholder")
+    js = js.replace("__CSS__", json.dumps(css, ensure_ascii=False)).replace("__VERSION__", version) \
+        .replace("__TARGET__", "party-site" if site else "party")
+    if "</script" in js.lower():
+        sys.exit("build: JS must not contain '</script'")
+    return js, [("style.css", css)] + [p for p in parts if p[1]]
+
+
+def build_party(sizes=False):
+    """Returns (script name, script bytes, blocks of the complete page, the complete page gzipped)."""
+    version = read(os.path.join(ROOT, "VERSION")).strip()
+    html = read(os.path.join(PARTY, "index.html")).replace("__VERSION__", version)
+    if "/*JS*/" not in html:
+        sys.exit("build: src/party/index.html must contain the /*JS*/ placeholder")
+    js, parts = party_js(False, version)
+    name, raw = f"party-{version}.js", js.encode("utf-8")
+    full = html.replace("/*JS*/", js).encode("utf-8")
+    hosted = html.replace("/*JS*/", party_js(True, version)[0]).encode("utf-8")
+    packed = gz(full)
+    blocks = -(-len(packed) // BLOCK)
+    entry = entry_page(SITE_URL + name, sri(raw)).encode("utf-8")
+    for path, data in ((os.path.join(DIST, "site", name), raw), (os.path.join(DIST, "site", "party.html"), hosted),
+                       (os.path.join(DIST, "online", "party.htm"), entry),
+                       (os.path.join(DIST, "party.htm"), full), (os.path.join(DIST, "party.htm.gz"), packed)):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+    print(f"party: dist/party.htm  {len(full):,} B, gzip {len(packed):,} B = {blocks} blocks")
+    print(f"      dist/site/{name}  {len(raw):,} B, gzip {len(gz(raw)):,} B   dist/online/party.htm  {len(entry)} B")
+    print(f"      dist/site/party.html  {len(hosted):,} B, gzip {len(gz(hosted)):,} B")
+    if sizes:
+        for n, text in parts:
+            data = text.encode("utf-8")
+            print(f"    {n:24s} {len(data):7,} B   gzip alone {len(gz(data)):6,} B")
+    return name, raw, blocks, packed
+
+
+def deploy(host, files):
+    """Uploads (name on the device, gzipped bytes, bytes the unpacked file must contain) and reads each back."""
     ok = True
-    for name, body, mark in ((DEVICE_FILE, packed, b"Automatrix"), ("/" + LANG_FILE + ".gz", lang, b"I18N.add")):
+    for name, body, mark in files:
         boundary = uuid.uuid4().hex
         data = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"data\"; filename=\"{name}\"\r\n"
                 f"Content-Type: application/gzip\r\n\r\n").encode() + body + f"\r\n--{boundary}--\r\n".encode()
@@ -272,6 +358,7 @@ def main():
     ap.add_argument("--sizes", action="store_true", help="print the size of every source file")
     ap.add_argument("--no-budget", action="store_true", help="do not fail when the core page is over budget")
     ap.add_argument("--deploy", action="store_true", help="upload the core page to the device")
+    ap.add_argument("--party", action="store_true", help="with --deploy: upload the complete Party page too")
     ap.add_argument("--host", default=os.environ.get("AUTOMATRIX_HOST"), help="device address (or set AUTOMATRIX_HOST)")
     ap.add_argument("--serve", nargs="?", type=int, const=8765, metavar="PORT",
                     help="serve the hosted page on this computer (default port 8765)")
@@ -284,17 +371,25 @@ def main():
         sys.exit("build: src/index.html or src/style.css is missing; printed module sizes only")
     packed, blocks, lang = build("core", a.sizes)
     build("site", False)
+    party, party_page = build_party(a.sizes)[2:] if os.path.isdir(PARTY) else (0, None)
     over = blocks > BUDGET_BLOCKS
     if over:
         print(f"build: core page is {blocks} blocks, budget is {BUDGET_BLOCKS} ({BUDGET_BLOCKS * BLOCK:,} B gzip)")
-        if not a.no_budget:
-            sys.exit(2)
+    if party > PARTY_BLOCKS:
+        print(f"build: the complete Party page is {party} blocks, budget is {PARTY_BLOCKS}")
+    if (over or party > PARTY_BLOCKS) and not a.no_budget:
+        sys.exit(2)
     if a.deploy:
         if not a.host:
             sys.exit("build: --deploy needs --host <device address> (or AUTOMATRIX_HOST)")
         if over:
             sys.exit("build: not deploying an over-budget page")
-        if not deploy(a.host, packed, lang):
+        files = [(DEVICE_FILE, packed, b"Automatrix"), ("/" + LANG_FILE + ".gz", lang, b"I18N.add")]
+        if a.party and party_page:
+            if party > PARTY_BLOCKS:
+                sys.exit("build: not deploying an over-budget Party page")
+            files.append(("/party.htm.gz", party_page, b"Party"))
+        if not deploy(a.host, files):
             sys.exit(1)
     if a.serve is not None:
         serve(a.serve, a.host if not a.deploy else None)

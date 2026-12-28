@@ -20,6 +20,7 @@ from e2e_lib import ROOT, build, drop_file, paste_file, session, shot, strict_ch
 
 TESTS = []
 PAGE = None                     # a private copy of the built page, so that a rebuild cannot disturb a run
+SITE = None                     # the same for the hosted page; None when only one page was given to test
 TMP = None
 PICK = "#create > input[type=file]"
 IDLE = "!Dev.trial.on && document.querySelector('#try').textContent == 'Try on the panel'"
@@ -181,6 +182,19 @@ def start_status_line():
 
 
 @test
+def effect_details_that_arrive_cut_short_are_asked_again():
+    # the firmware now and then sends only the first part of this long answer, with HTTP 200
+    def cut(m):
+        m.set(fail_next={"path": "/json/fxdata", "cut": True, "times": 2})
+        return {}
+    with page(files=cut) as (b, m):
+        ready(b)
+        assert b.eval("Dev.fxdata.length") == b.eval("Dev.effects.length") > 100
+        asked = [e for e in m.state()["log"] if e["path"] == "/json/fxdata"]
+        assert [bool(e.get("cut")) for e in asked] == [True, True, False], asked
+
+
+@test
 def start_failed_checks():
     cases = (({"ver": "0.15.0"}, "too old", "/update"), ({"matrix": False}, "2D matrix is not set up", "/settings/2D"),
              ({"maxpwr": 0}, "current limiter is off", "/settings/leds"))
@@ -207,8 +221,10 @@ def monitor_tiles_show_the_device():
         b.pump(4)
         s = m.state()
         i, st = s["info"], s["state"]
-        # The tiles and what the device told the page last, read in one go.
-        got = b.eval("({ t: [...document.querySelectorAll('#tiles .tile')].map(e => [...e.children].map(x => x.innerText.trim()).filter(Boolean)),"
+        # The tiles and what the device told the page last, read in one go. The tiles are drawn when the device
+        # reports its state and the picture arrives more often, so they are drawn once more from the picture
+        # that is counted here.
+        got = b.eval("(UI.mon(), { t: [...document.querySelectorAll('#tiles .tile')].map(e => [...e.children].map(x => x.innerText.trim()).filter(Boolean)),"
                      " i: Dev.info, lit: Dev.live.d.reduce((n, v, k, d) => n + (k % 3 == 0 && v + d[k + 1] + d[k + 2] > 8), 0) })")
         t, page_i = got["t"], got["i"]
         num = lambda x: float(x.split()[0])
@@ -366,6 +382,8 @@ def first_run_setup():
         assert m.state()["frame"] == want, "the test picture went away before the dialog was closed"
         press(b, "Done", "#dlg")
         same_as(m, before, "panel after set-up")
+        # a panel that passes its checks goes straight to its first picture
+        assert view(b) == "create", view(b)
         b.open(m.url + "/automatrix.htm")
         ready(b)
         b.pump(0.5)
@@ -477,6 +495,25 @@ def create_animation():
 
 
 # ---- 7. batch ----
+BATCH = "#batch > b"
+BATCH_DONE = "[...document.querySelectorAll('#batch button')].some(e => !e.hidden && e.textContent == 'Presets')"
+
+
+def batch_cards(b):
+    """The cards of a batch: [[name, what became of it, class of that line]]."""
+    return b.eval("[...document.querySelectorAll('#batch .card')].map(e => [e.querySelector('b').textContent, e.lastChild.textContent, e.lastChild.className])")
+
+
+def batch_buttons(b):
+    return b.eval("[...document.querySelectorAll('#batch button')].filter(e => !e.hidden).map(e => e.textContent)")
+
+
+def new_presets(m, old):
+    """(the single presets, the playlists) that were not there before, each {id: preset}."""
+    new = {k: p for k, p in m.presets().items() if k not in old}
+    return ({k: p for k, p in new.items() if "playlist" not in p}, {k: p for k, p in new.items() if "playlist" in p})
+
+
 @test
 def batch_makes_a_playlist():
     names = ["icon_star_white.png", "photo_apple.png", "pixel_mushroom16.png"]
@@ -485,19 +522,100 @@ def batch_makes_a_playlist():
         old = m.presets()
         b.set_files(PICK, [image(n) for n in names])
         b.wait_for("!document.querySelector('#batch').hidden", 10)
-        wait_text(b, "Saved 3 presets and one playlist", 60)
-        s = m.state()
-        new = {k: p for k, p in s["presets"].items() if k not in old}
-        lists = {k: p for k, p in new.items() if "playlist" in p}
-        single = {k: p for k, p in new.items() if "playlist" not in p}
-        assert len(single) == 3 and len(lists) == 1, f"{list(new)}"
+        # the steps stay out of sight while the batch runs: there is nothing to press but Cancel
+        seen = set()
+
+        def done():
+            seen.add((view(b), b.eval("document.querySelector('#work').hidden"), tuple(batch_buttons(b)), text(b, "#bst")))
+            return b.eval(BATCH_DONE)
+        until(done, "the batch ends", 90)
+        running = [x for x in seen if x[2] != ("Presets",)]
+        assert running and all(x[:3] == ("create", True, ("Cancel",)) for x in running), running
+        said = {x[3] for x in seen}
+        assert any(x.startswith("Trying ") for x in said) and any(x.startswith("Saved as preset ") for x in said), said
+        single, lists = new_presets(m, old)
+        assert len(single) == 3 and len(lists) == 1, f"{list(single)} {list(lists)}"
         used = [image_layer(m, single[k])["n"] for k in sorted(single, key=int)]
         assert len(set(used)) == 3 and all(gif(m, n).size == (16, 16) for n in used), f"{used}"
         pid, pl = next(iter(lists.items()))
         assert sorted(pl["playlist"]["ps"]) == sorted(map(int, single)), pl["playlist"]
         until(lambda: m.state()["state"]["pl"] == int(pid), "the playlist runs")
-        assert b.eval("document.querySelector('#batch').hidden") and not frozen(m)
-        assert {k: s["presets"][k] for k in old} == old, "older presets changed"
+        # what happened stays on the page: the sentence, a card for every picture with its preset, the way to the presets
+        s = text(b, BATCH)
+        assert s == f"3 of 3 pictures are saved as presets. The panel plays them as the playlist {pl['n']}.", s
+        cards = batch_cards(b)
+        assert [c[0] for c in cards] == ["icon_star_white", "photo_apple", "pixel_mushroom16"], cards
+        assert [c[1].split(" · ")[0] for c in cards] == ["#" + k for k in sorted(single, key=int)] and not any(c[2] for c in cards), cards
+        assert b.eval("document.querySelector('#batch progress').value") == 1 and batch_buttons(b) == ["Presets"]
+        assert b.eval("document.querySelector('#work').hidden") and not frozen(m)
+        assert {k: m.presets()[k] for k in old} == old, "older presets changed"
+        press(b, "Presets", "#batch")
+        assert view(b) == "presets"
+        # one picture after a batch opens in the steps as ever, and the batch makes room
+        load(b, "icon_heart_black.png")
+        assert b.eval("document.querySelector('#batch').hidden")
+
+
+@test
+def a_batch_counts_what_is_on_the_device():
+    """A preset that was written counts, also when the answer to its request was lost; a picture that failed
+    is named, and can be tried again without a second playlist."""
+    names = ["icon_star_white.png", "photo_apple.png", "pixel_mushroom16.png"]
+    with page() as (b, m):
+        ready(b)
+        old = m.presets()
+        # Picture 1: the presets are written, then reading them back fails once. Picture 2: the upload is refused.
+        b.eval("""(() => { const up = api.upload, js = api.json; let n = 0;
+          api.upload = async (name, blob) => {
+            if (name == 'photo_apple.gif' && !window.__refused) { window.__refused = 1; throw Error('refused for the test'); }
+            const r = await up(name, blob);
+            if (name == 'presets.json' && !n++) api.json = async p => { api.json = js; throw Error('lost for the test'); };
+            return r; }; })()""")
+        b.set_files(PICK, [image(n) for n in names])
+        b.wait_for(BATCH_DONE, 90)
+        single, lists = new_presets(m, old)
+        assert len(single) == 2 and len(lists) == 1, f"{list(single)} {list(lists)}"
+        pid, pl = next(iter(lists.items()))
+        cards = batch_cards(b)
+        assert cards[0][1].startswith("#4") and cards[2][1].startswith("#5") and cards[1][1:] == ["refused for the test", "bad"], cards
+        assert sorted(pl["playlist"]["ps"]) == [4, 5], pl["playlist"]
+        assert text(b, BATCH).startswith("2 of 3 pictures are saved as presets. The panel plays them as the playlist"), text(b, BATCH)
+        assert batch_buttons(b) == ["Go on with the rest", "Presets"], batch_buttons(b)
+        assert b.eval("document.querySelector('#batch progress').value") < 1
+        # the rest: only the picture that has no preset runs again, and the same playlist gets all three
+        press(b, "Go on with the rest", "#batch")
+        b.wait_for(BATCH_DONE + " && document.querySelector('#batch progress').value == 1", 60)
+        single, lists = new_presets(m, old)
+        assert len(single) == 3 and list(lists) == [pid], f"{list(single)} {list(lists)}"
+        assert sorted(lists[pid]["playlist"]["ps"]) == sorted(map(int, single)), lists[pid]["playlist"]
+        assert [c[2] for c in batch_cards(b)] == ["", "", ""] and len(batch_cards(b)) == 3, batch_cards(b)
+        assert text(b, BATCH).startswith("3 of 3 pictures are saved as presets."), text(b, BATCH)
+        assert batch_buttons(b) == ["Presets"] and not frozen(m)
+        until(lambda: m.state()["state"]["pl"] == int(pid), "the playlist runs")
+
+
+@test
+def a_batch_that_was_stopped_goes_on():
+    names = ["icon_star_white.png", "photo_apple.png", "pixel_mushroom16.png", "icon_heart_black.png"]
+    with page() as (b, m):
+        ready(b)
+        old = m.presets()
+        b.set_files(PICK, [image(n) for n in names])
+        b.wait_for("document.querySelectorAll('#batch .card').length == 2", 60)
+        press(b, "Cancel", "#batch")
+        b.wait_for(BATCH_DONE, 30)
+        s = text(b, BATCH)
+        single, lists = new_presets(m, old)
+        assert s.startswith("Stopped. ") and f"{len(single)} of 4 pictures are saved as presets." in s and not lists, (s, list(single), list(lists))
+        assert 1 <= len(single) <= 2 and batch_buttons(b) == ["Go on with the rest", "Presets"], (list(single), batch_buttons(b))
+        assert not frozen(m)
+        press(b, "Go on with the rest", "#batch")
+        b.wait_for(BATCH_DONE + " && document.querySelector('#batch progress').value == 1", 90)
+        single, lists = new_presets(m, old)
+        assert len(single) == 4 and len(lists) == 1, f"{list(single)} {list(lists)}"
+        got = [p["n"] for k, p in sorted(single.items(), key=lambda x: int(x[0]))]
+        assert got == sorted(n[:-4] for n in names), (got, batch_cards(b))   # a batch goes by name
+        assert len(batch_cards(b)) == 4
 
 
 # ---- 8. try-out ----
@@ -659,7 +777,7 @@ def preset_edit_keeps_the_preset_and_its_file():
         press(b, "Presets", "#top")
         b.wait_for("document.querySelectorAll('#plist .pre').length == 3")
         acts = b.eval("[...document.querySelectorAll('#plist .pre')].map(e => [...e.querySelectorAll('.row button')].map(x => x.textContent))")
-        assert acts == [["Edit", "Replace picture", "Delete"], ["Delete"], ["Delete"]], acts
+        assert acts == [["Showing now", "Edit", "Replace picture", "Delete"], ["Show", "Delete"], ["Show", "Delete"]], acts
         old, pic, files = m.presets(), m.file("demo.gif"), set(m.files())
         asked = len(m.log("/demo.gif"))
         press(b, "Edit", one)
@@ -873,7 +991,7 @@ def save_lowers_the_brightness_when_the_limiter_holds_the_picture():
 def note(b):
     """The read-back line of the chosen recipe: (like %, lit %, mA, whole text, class), or None."""
     s, c = text(b, "#rb"), b.eval("document.querySelector('#rb').className")
-    mt = re.search(r"Read back from the panel: (\d+)% like the picture, (\d+)% of the LEDs lit, (\d+) mA at most\.", s)
+    mt = re.search(r"From the frames the panel sent back: (\d+)% like the picture, (\d+)% of the LEDs lit, (\d+) mA at the peak\.", s)
     return (int(mt[1]), int(mt[2]), int(mt[3]), s, c) if mt else None
 
 
@@ -902,6 +1020,9 @@ def tryout_is_read_back_and_measured():
         limit = m.state()["info"]["leds"]["maxpwr"]
         assert like >= 45 and 5 < lit <= 100 and 376 < ma <= limit * 0.92 + 1, s
         assert cls == "hint" and "calmer" not in s and "still" not in s, s
+        # in plain words first, and next to the Save button, with what will be saved
+        assert s.startswith("On the panel the picture stays clear under this effect."), s
+        assert b.eval("document.querySelector('#rb').parentNode.contains(document.querySelector('#save'))")
         # the picture alone reads back as itself, so there is nothing to say
         names = b.eval("[...document.querySelectorAll('#rel .card b')].map(e => e.textContent)")
         b.eval(f"document.querySelectorAll('#rel .card')[{names.index('No effect')}].click()")
@@ -991,12 +1112,13 @@ def a_dropped_folder_becomes_a_playlist():
         seen = []
 
         def done():
-            s = text(b, "#batch span")
+            s = text(b, BATCH)
             if s and s not in seen:
                 seen.append(s)
-            return "Saved 3 presets and one playlist" in text(b, "#toasts")
+            return b.eval(BATCH_DONE)
         until(done, "the batch ends", 120)
-        assert seen == ["Picture 1 of 3: p2.png", "Picture 2 of 3: p9.png", "Picture 3 of 3: p10.png"], seen
+        assert seen[:3] == ["Picture 1 of 3: p2.png", "Picture 2 of 3: p9.png", "Picture 3 of 3: p10.png"], seen
+        assert seen[-1].startswith("3 of 3 pictures are saved as presets. The panel plays them as the playlist Batch "), seen
         s = m.state()
         new = {k: p for k, p in s["presets"].items() if k not in old}
         single = [p["n"] for k, p in sorted(new.items(), key=lambda x: int(x[0])) if "playlist" not in p]
@@ -1021,11 +1143,11 @@ def a_batch_takes_fifty_pictures_at_most():
           UI.take(dt.files); }})()""")
         wait_text(b, "Only the first 50 of 53 pictures are used")
         b.wait_for("!document.querySelector('#batch').hidden", 10)
-        assert text(b, "#batch span").startswith("Picture 1 of 50: n0.png"), text(b, "#batch span")
-        b.wait_for("!!document.querySelector('#batch button').offsetParent", 15)   # the Create screen opens with the first picture
+        assert text(b, BATCH).startswith("Picture 1 of 50: n0.png"), text(b, BATCH)
+        b.wait_for("!!document.querySelector('#batch button').offsetParent", 15)   # the Create screen opens for the batch
         press(b, "Cancel", "#batch")
-        b.wait_for("document.querySelector('#batch').hidden", 30)
-        wait_text(b, "Stopped.")
+        b.wait_for(BATCH_DONE, 30)
+        assert text(b, BATCH).startswith("Stopped. ") and " of 50 pictures are saved as presets." in text(b, BATCH), text(b, BATCH)
         assert len(m.presets()) - len(old) <= 2 and not frozen(m), list(m.presets())
 
 
@@ -1111,6 +1233,201 @@ def error_device_offline_and_back():
 
 
 # ---- 12. layout ----
+# ---- the hosted page ----
+def hosted(setup=True, **kw):
+    """The hosted page on a fake USB port (tests/fake_serial.js). The mock only serves the page and lends
+    the fake its state and info."""
+    if not SITE:
+        raise AssertionError("the hosted page was not built; run without --page")
+    with open(os.path.join(ROOT, "tests", "fake_serial.js"), encoding="utf-8") as f:
+        fake = f.read()
+    return session(page=SITE, store={"p.setup": True} if setup else None,
+                   init=lambda m: f"window.__FAKE_SI = {json.dumps(m.http.get(m.url + '/json/si', timeout=5).json())};\n{fake}", **kw)
+
+
+REPO = "https://github.com/williamqwu/automatrix-wled"
+
+
+def links(b, sel):
+    return b.eval(f"[...document.querySelectorAll('{sel} a')].map(a => a.getAttribute('href')).join(' ')").split()
+
+
+@test
+def hosted_page_first_screen():
+    """The hosted page opens on a screen of its own: what the page is, the complete way first, what the
+    two ways from here cannot do, and the way to Party."""
+    with hosted() as (b, m):
+        wait_text(b, "Connect over USB")
+        s = text(b, "#land")
+        for words in ("Automatrix for WLED", "Get a tuned preset for your 16×16 LED panel", "On your panel everything works", "automatrix.htm.gz",
+                      "http://<device>/automatrix.htm", "Here, over USB limited", "Still pictures only, saved without an effect",
+                      "Here, with the address limited", "There is no live preview", "A drawing game for the same panel"):
+            assert words in s.replace("\n", " "), f"{words!r} is not on the first screen: {s}"
+        # The way back to the repository. The headings that the links name must exist in the README, or they end at its top.
+        got = links(b, "#land")
+        for want in (REPO + "#quick-start", REPO + "/releases/latest", REPO + "#ways-to-connect", REPO + "/blob/main/docs/PARTY.md", "party.html"):
+            assert want in got, f"no link to {want}: {got}"
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            heads = {re.sub(r"[^\w -]", "", h).strip().lower().replace(" ", "-") for h in re.findall(r"^#+ (.*)$", f.read(), re.M)}
+        assert {"quick-start", "ways-to-connect"} <= heads, sorted(heads)
+        assert os.path.exists(os.path.join(ROOT, "docs", "PARTY.md"))
+        assert links(b, "#top") == ["party.html", REPO], links(b, "#top")
+        # The sample is a picture next to what the panel makes of it: lit LEDs on black, worked out by the page's own steps.
+        lit = b.eval("""(() => { const c = document.querySelector('.fig .led'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          let lit = 0, dark = 0; for (let i = 0; i < d.length; i += 4) d[i] + d[i + 1] + d[i + 2] > 200 ? lit++ : dark++; return [lit, dark]; })()""")
+        assert lit[0] > 2000 and lit[1] > lit[0], f"the sample on the panel: {lit} lit and dark points"
+        fits(b, 1280, "the first screen")
+        # An address that does not answer brings the screen back with the reason, where the address is asked.
+        b.eval("document.querySelector('#land input').value = '127.0.0.1:9'; document.querySelector('#land form button').click()")
+        wait_text(b, "Cannot reach a WLED device at 127.0.0.1:9", 60)
+        assert text(b, "#land form button") == "Retry" and b.eval("document.querySelector('#land input').value") == "127.0.0.1:9"
+
+
+@test
+def hosted_page_first_screen_on_a_phone():
+    with hosted(size=(390, 780), mobile=True, dark=True, lang="zh") as (b, m):
+        b.wait_for("!!document.querySelector('#land')")
+        fits(b, 390, "the first screen")
+        shot(b, "e2e-390-dark-hosted", full=True)
+        assert "Automatrix for WLED" in text(b, "#land h1")
+        left = b.eval("JSON.stringify([...document.querySelectorAll('#land *')].filter(e => e.children.length == 0 && /^[A-Za-z ,.'’:;-]{12,}$/.test(e.textContent.trim())).map(e => e.textContent.trim()))")
+        assert json.loads(left) == ["Automatrix for WLED"], f"left in English: {left}"
+
+
+@test
+def hosted_page_sample_mode():
+    """Without a panel the steps can be tried with the sample. Nothing claims to be a panel: no live view,
+    no try-out, no measurement, and Save hands the picture over as a file."""
+    with hosted(setup=False) as (b, m):
+        wait_text(b, "Try it with this sample")
+        b.click("#demo")
+        b.wait_for(LOADED, 30)
+        assert view(b) == "create" and not b.eval("document.querySelector('#dlg').open"), "the stand-in panel asks no set-up questions"
+        s = text(b, "#lim")
+        assert "Sample mode: no panel is connected." in s and "Save downloads the 16×16 picture" in s, s
+        assert links(b, "#lim") == [REPO + "#quick-start", REPO + "#ways-to-connect", "#"], links(b, "#lim")
+        gone = b.eval("['#side', '#stat', '#try', '#rb', '#pid', '.tab[value=monitor]'].filter(q => document.querySelector(q).offsetParent).join()")
+        assert gone == "", f"shown without a panel: {gone}"
+        assert b.eval("[...document.querySelectorAll('.tab')].filter(e => e.offsetParent).map(e => e.value).join()") == "create"
+        assert text(b, "#sum").startswith("Pixel art · Standard · "), text(b, "#sum")
+        assert len(b.eval("[...document.querySelectorAll('#rel .card b')].map(e => e.textContent)")) >= 3
+        # a style and a slider work as they do on a panel
+        b.eval("[...document.querySelectorAll('#sty .card')].find(e => e.textContent.startsWith('Silhouette')).click()")
+        b.wait_for("document.querySelector('#sum').textContent.startsWith('Silhouette')", 10)
+        b.eval("window.__files = []; download = (blob, name) => { __files.push([name, blob.size, blob.type]); }")
+        b.click("#save")
+        b.wait_for("document.querySelector('#msg').textContent != '' && document.querySelector('#msg').textContent != 'Saving…'", 20)
+        assert text(b, "#msg").startswith("Nothing is connected, so nothing was saved to a panel. The 16×16 picture was downloaded as sample.gif"), text(b, "#msg")
+        f = b.eval("__files")
+        assert len(f) == 1 and f[0][0] == "sample.gif" and f[0][1] > 60 and f[0][2] == "image/gif", f
+        fits(b, 1280, "the sample mode")
+        # the questions about the real panel are still to be asked
+        assert b.eval("localStorage.getItem('am.p.setup')") == "false"
+        b.eval("[...document.querySelectorAll('#lim a')].pop().click()")
+        wait_text(b, "Try it with this sample")
+
+
+@test
+def hosted_page_says_what_it_cannot_do():
+    with hosted() as (b, m):
+        wait_text(b, "Connect over USB")
+        press(b, "Connect over USB")
+        ready(b)
+        s = text(b, "#lim")
+        assert "functionality is limited" in s and "without its effect" in s, s
+        assert links(b, "#lim") == [REPO + "#quick-start", REPO + "#ways-to-connect", "#"], links(b, "#lim")
+        assert b.eval("[...document.querySelectorAll('.tab')].map(e => e.value).join()") == "monitor,create", "the tabs over USB"
+        # the way to the drawing game, which has a hosted page of its own
+        assert "party.html" in links(b, "#top"), links(b, "#top")
+        fits(b, 1280, "the hosted page over USB")
+
+
+@test
+def hosted_page_switches_presets_by_number():
+    fake = lambda b, what: b.eval(f"__fake.{what}")
+    shown = lambda b: [int(b.eval("document.querySelector('#pno').value")), fake(b, "port.state.ps"), text(b, "#pmsg")]
+    idle = lambda b: b.wait_for("!document.querySelector('#psw button:disabled')")
+    with hosted() as (b, m):
+        wait_text(b, "Connect over USB")
+        press(b, "Connect over USB")
+        ready(b)
+        assert shown(b)[:2] == [1, 1], shown(b)
+        # the next preset is the next number that has one: 2, then 5 after two that are empty
+        for want in (2, 5):
+            idle(b)
+            b.click("#side button[aria-label='Next preset']")
+            until(lambda: shown(b) == [want, want, ""], f"preset {want} after Next: {shown(b)}")
+        idle(b)
+        b.click("#side button[aria-label='Previous preset']")
+        until(lambda: shown(b) == [2, 2, ""], f"preset 2 after Previous: {shown(b)}")
+        idle(b)
+        assert "Showing: preset #2" in text(b, "#now") or until(lambda: "preset #2" in text(b, "#now"), "the side panel names the preset")
+        # a number without a preset changes nothing and says so
+        b.eval("document.querySelector('#pno').value = 9")
+        press(b, "Show", "#side")
+        until(lambda: "no preset 9" in text(b, "#pmsg"), f"the message for an empty number: {shown(b)}")
+        idle(b)
+        assert fake(b, "port.state.ps") == 2
+        # nothing above 5 within twelve numbers
+        b.eval("document.querySelector('#pno').value = 5")
+        press(b, "Show", "#side")
+        until(lambda: shown(b)[1] == 5, "preset 5")
+        idle(b)
+        b.click("#side button[aria-label='Next preset']")
+        until(lambda: "No preset found" in text(b, "#pmsg"), "the message at the end of the search", 30)
+        idle(b)
+        assert fake(b, "port.state.ps") == 5
+        # the numbers that were found are offered as buttons
+        assert b.eval("[...document.querySelectorAll('#pknown button')].map(e => e.textContent)") == ["2", "5"]
+        press(b, "2", "#pknown")
+        until(lambda: shown(b)[1] == 2, "a known preset by its button")
+        idle(b)
+        # a picture saved from here goes to the number after the highest known one and is remembered by name
+        load(b, "icon_heart_black.png")
+        assert b.eval("document.querySelector('#pid').value") == "6"
+        b.eval("document.querySelector('#nm').value = 'Heart'")
+        b.wait_for(IDLE, 60)
+        assert "Saved as preset 6" in save(b), text(b, "#msg")
+        p = fake(b, "presets[6]")
+        assert p["n"] == "Heart" and p["o"] and len(p["seg"][0]["i"]) > 10, p
+        assert b.eval("[...document.querySelectorAll('#pknown button')].map(e => e.textContent)") == ["2", "5", "6 Heart"]
+        assert b.eval("document.querySelector('#pid').value") == "7"
+        press(b, "6 Heart", "#pknown")
+        until(lambda: fake(b, "port.state.ps") == 6, "the saved preset by its button")
+        until(lambda: "preset Heart" in text(b, "#now"), "the side panel names the saved preset")
+        # a number that holds a preset is shown and asked about before it is replaced. The question waits
+        # for a search that is under way: asked at once, each of the two would read the other's answer,
+        # and the search would drop a preset that is there from the list.
+        idle(b)
+        b.eval("document.querySelector('#pid').value = 2")
+        press(b, "5", "#pknown")
+        b.click("#save")
+        b.wait_for("document.querySelector('#dlg').open", 20)
+        assert "Replace preset 2?" in text(b, "#dlg h2") and "the panel shows it now" in text(b, "#dlg"), text(b, "#dlg")
+        assert fake(b, "port.state.ps") == 2, "the preset in question is not on the panel"
+        press(b, "Cancel", "#dlg")
+        b.wait_for("document.querySelector('#msg').className == 'bad'", 20)
+        assert text(b, "#msg") == "Not saved. Choose another preset number." and fake(b, "presets[2]") == {"n": "Two"}, (text(b, "#msg"), fake(b, "presets[2]"))
+        assert b.eval("[...document.querySelectorAll('#pknown button')].map(e => e.textContent)") == ["2", "5", "6 Heart"], "a search and a save crossed"
+        assert shown(b)[0] == 5, shown(b)
+        b.wait_for("!document.querySelector('#save').disabled")
+        b.click("#save")
+        b.wait_for("document.querySelector('#dlg').open", 20)
+        press(b, "Replace", "#dlg")
+        b.wait_for("document.querySelector('#msg').className == 'ok'", 40)
+        assert "Saved as preset 2" in text(b, "#msg") and fake(b, "presets[2].n") == "Heart", text(b, "#msg")
+        # after a save the next free number is offered, and a free number is not asked about
+        assert b.eval("document.querySelector('#pid').value") == "7", b.eval("[document.querySelector('#pid').value, JSON.stringify(Dev.presets), document.querySelector('#msg').textContent].join(' | ')")
+        assert "Saved as preset 7" in save(b) and not b.eval("document.querySelector('#dlg').open")
+        assert fake(b, "presets[7].n") == "Heart"
+        # the browser still knows them after a reload
+        b.open(m.url + "/automatrix.htm")
+        wait_text(b, "Connect over USB")
+        press(b, "Connect over USB")
+        ready(b)
+        assert b.eval("[...document.querySelectorAll('#pknown button')].map(e => e.textContent)") == ["2 Heart", "5", "6 Heart", "7 Heart"]
+
+
 def fits(b, width, where):
     # Phones widen the layout when something sticks out, so compare with the real width, not with innerWidth.
     w = b.eval("Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)")
@@ -1153,7 +1470,7 @@ def layout_narrow_and_dark():
 
 
 def main():
-    global PAGE, TMP
+    global PAGE, SITE, TMP
     sys.stdout.reconfigure(errors="backslashreplace")
     args = sys.argv[1:]
     if "-h" in args or "--help" in args:
@@ -1178,6 +1495,10 @@ def main():
         words = os.path.join(os.path.dirname(os.path.abspath(source)), "automatrix-zh.js")
         if os.path.exists(words):
             shutil.copy(words, TMP)
+        site = os.path.join(os.path.dirname(os.path.abspath(source)), "site", "index.html")
+        if os.path.exists(site):
+            SITE = os.path.join(TMP, "site.htm")
+            shutil.copy(site, SITE)
         for f in todo:
             t0 = time.time()
             try:

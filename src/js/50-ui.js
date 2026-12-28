@@ -80,15 +80,17 @@ const UI = (() => {
     const tab = (v, s) => el('button', { class: 'tab', value: v, onclick: () => go(v) }, s);
     const bri = el('input', { id: 'bri', type: 'range', min: 1, max: 255, oninput: throttle(() => api.send({ bri: +bri.value }), 150) });
     fill($('#top'), [el('b', {}, 'Automatrix'), el('nav', {}, tab('monitor', t('Monitor')), tab('create', t('Create')), api.caps.lists && tab('presets', t('Presets'))),
-      el('span', { id: 'dev' }), el('span', { id: 'stat', class: 'hint' }), ext('/', 'WLED'), ext('/pixelforge.htm', 'PixelForge'), btn(t('Settings'), () => settings())]);
+      el('span', { id: 'dev' }), el('span', { id: 'stat', class: 'hint' }), ext('/', 'WLED'), ext('/pixelforge.htm', 'PixelForge'),
+      // The drawing game is a page of its own, and only there when its file is on the device.
+      Dev.files.some(f => /^party\.htm/.test(f.name)) && el('a', { href: api.base + '/party.htm' }, t('Party')), btn(t('Settings'), () => settings())]);
     fill($('#side'), [el('canvas', { id: 'live', class: 'led', width: 220, height: 220 * Dev.H() / Dev.W(), role: 'img', 'aria-label': t('Live view of the panel') }),
-      btn('', safe(() => api.post({ on: !Dev.state.on }))), el('label', { class: 'f' }, el('span', {}, t('Brightness')), bri), el('div', { id: 'now', class: 'hint' })]);
+      btn('', safe(() => api.post({ on: !Dev.state.on }))), el('label', { class: 'f' }, el('span', {}, t('Panel brightness')), bri), el('div', { id: 'now', class: 'hint' })]);
   }
   function stat() {
     const s = Dev.state, L = Dev.info.leds, u = Dev.usage(), b = $('#side .btn');
     $('#dev').className = Dev.online ? '' : 'off';
     $('#dev').textContent = Dev.info.name;
-    $('#stat').textContent = [u.total && t('Storage {0}/{1} blocks', u.used, u.total), L.maxpwr ? t('{0} of {1} mA', L.pwr, L.maxpwr) : t('{0} mA', L.pwr),
+    $('#stat').textContent = [u.total && t('Storage {0}/{1} blocks', u.used, u.total), t('Now') + ' ' + (L.maxpwr ? t('{0} of {1} mA', L.pwr, L.maxpwr) : t('{0} mA', L.pwr)),
       Dev.online ? t('Connected') : t('Connection lost')].filter(Boolean).join(' · ');
     b.textContent = s.on ? t('Power: on') : t('Power: off');
     b.setAttribute('aria-pressed', s.on);
@@ -102,13 +104,18 @@ const UI = (() => {
     // Opens a picture that is on the device in the Create steps. `rep` says what saving replaces.
     const open = (name, rep) => safe(async () => U.take([new File([await api.blob('/' + encodeURIComponent(name))], name, { type: 'image/gif' })], rep));
     const s = Dev.state, file = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => U.take(file.files, file.x) });
-    const del = async x => await confirmBox(t('Delete preset {0}?', x.name), t('Its picture is deleted too when no other preset uses it.'), { ok: t('Delete'), danger: true }) && (await q, Dev.remove(x.id, true));
+    // Deleting says what else leans on the preset: the playlists it is in, and the start of the panel.
+    const del = async x => await confirmBox(t('Delete preset {0}?', x.name), [t('Its picture is deleted too when no other preset uses it.'),
+      ...Dev.list().filter(p => p.pl && p.p.playlist.ps.includes(x.id)).map(p => t('The playlist {0} uses it.', p.name)), Dev.info.leds.bootps == x.id && t('The panel starts with it.')].filter(Boolean).join(' '),
+    { ok: t('Delete'), danger: true }) && (await q, Dev.remove(x.id, true));
     fill($('#plist'), Dev.list().map(x => {
-      const im = x.thumb ? el('img', { class: 'led', alt: '' }) : cvs(), on = s.pl > 0 ? s.pl == x.id : s.ps == x.id;
+      const im = x.thumb ? el('img', { class: 'led', alt: '' }) : cvs(), on = s.pl > 0 ? s.pl == x.id : s.ps == x.id, go = safe(async () => { await q; await Dev.apply(x.id); });
       if (x.thumb) Dev.thumb(x.thumb).then(u => { im.src = u; }, () => { });
-      // One tile per preset: the card that shows it on the panel, and under it the actions that belong to it.
-      return el('div', { class: 'pre' + (on ? ' on' : '') }, U.card(im, x.name, '#' + x.id + (x.pl ? ' · ' + t('Playlist') : ''), on, safe(async () => { await q; await Dev.apply(x.id); })),
-        el('div', { class: 'row' }, /\.gif$/i.test(x.img) && [btn(t('Edit'), open(x.img, x)), btn(t('Replace picture'), () => { file.x = x; file.click(); })], btn(t('Delete'), safe(() => del(x)), 'danger')));
+      // One tile per preset: the card that shows it on the panel, and under it the actions that belong to
+      // it, showing it first. A preset without a picture says what it is instead: a playlist of so many, or an effect.
+      return el('div', { class: 'pre' + (on ? ' on' : '') }, U.card(im, x.name, ['#' + x.id, x.pl ? t('Playlist') + ' (' + x.p.playlist.ps.length + ')' : !x.img && Dev.effects[((x.p.seg || [])[0] || {}).fx]].filter(Boolean).join(' · '), on, go),
+        el('div', { class: 'row' }, btn(on ? t('Showing now') : t('Show'), go, on ? '' : 'pri', { disabled: on }),
+          /\.gif$/i.test(x.img) && [btn(t('Edit'), open(x.img, x)), btn(t('Replace picture'), () => { file.x = x; file.click(); })], btn(t('Delete'), safe(() => del(x)), 'danger')));
     }).concat(file));
     // Pictures that are on the device without a preset, such as ones drawn in PixelForge, can enter the steps from here.
     const lone = api.caps.files ? Dev.orphans().filter(f => /\.gif$/i.test(f.name)) : [];
@@ -119,7 +126,13 @@ const UI = (() => {
       return el('div', { class: 'pre' }, U.card(im, f.name, '', 0, mk), el('div', { class: 'row' }, btn(t('Make a preset'), mk)));
     }));
     fill($('#snaps'), Dev.snaps().map(x => el('div', { class: 'row' }, el('span', { class: 'hint' }, new Date(x.t).toLocaleString() + ' · ' + x.why + ' · ' + t('{0} presets', x.n)),
-      btn(t('Roll back'), safe(async () => await confirmBox(t('Roll back?'), t('The presets go back to how they were before this change. Pictures are not touched.'), { ok: t('Roll back') }) && Dev.rollback(x))))));
+      btn(t('Roll back'), safe(async () => {
+        if (!await confirmBox(t('Roll back?'), t('The presets go back to how they were before this change. Pictures are not touched: one that was deleted since does not come back.'), { ok: t('Roll back') })) return;
+        await Dev.rollback(x);
+        // A snapshot holds the presets, not their pictures.
+        const lost = Dev.list().filter(p => p.img && !Dev.files.some(f => f.name == p.img)).map(p => p.name);
+        if (lost[0]) toast(t('These presets have lost their picture: {0}', lost.join(', ')), 'bad');
+      })))));
   }
 
   // ---- settings and first-run set-up ----
@@ -128,7 +141,7 @@ const UI = (() => {
     !x.ok && ext({ fw: '/update', image: '/update', matrix: '/settings/2D', size: '/settings/2D', limit: '/settings/leds' }[x.id] || '/edit', t('Open in WLED'))));
   const settings = U.settings = async first => {
     let next;
-    const later = f => () => { next = f; $('#dlg').close(); }, c = Dev.ctx(), u = Dev.usage(), o = api.caps.files ? Dev.orphans() : [], cv = cvs(), lim = el('div', { class: 'row' }), un = t('Remove unused pictures') + ' (' + o.length + ')';
+    const later = f => () => { next = f; $('#dlg').close(); }, ok = !checks()[0], c = Dev.ctx(), u = Dev.usage(), o = api.caps.files ? Dev.orphans() : [], cv = cvs(), lim = el('div', { class: 'row' }), un = t('Remove unused pictures') + ' (' + o.length + ')';
     const sel = (label, val, opts, set) => el('label', { class: 'f' }, el('span', {}, label),
       el('select', { onchange: e => set(e.target.value) }, opts.map(([v, s]) => el('option', { value: v, selected: v == val }, s))));
     const file = el('input', { type: 'file', accept: '.json', hidden: true, onchange: later(async () => await Dev.restore(file.files[0]) && toast(t('Restored'), 'ok')) });
@@ -160,7 +173,7 @@ const UI = (() => {
           return 1;
         })),
         ext('/settings/2D', t('No: fix it in the 2D settings')))),
-      !first && [el('div', {}, btn(t('Calibrate with a photo'), later(() => U.cal()))), el('div', {}, checks(1)), api.caps.files && el('div', { class: 'row' }, btn(t('Back up'), safe(async () => toast(t('Backup saved: {0} files', await Dev.backup()), 'ok'))),
+      !first && [el('div', {}, btn(t('Calibrate with a photo'), later(() => U.cal()))), el('details', { open: !ok }, el('summary', { class: ok ? 'ok' : 'bad' }, t('Set-up check')), checks(1)), api.caps.files && el('div', { class: 'row' }, btn(t('Back up'), safe(async () => toast(t('Backup saved: {0} files', await Dev.backup()), 'ok'))),
         btn(t('Restore'), () => file.click()), file,
         btn(un, later(async () => {
           if (!await confirmBox(un, o.map(f => f.name).join(', '), { ok: t('Remove'), danger: true })) return;
@@ -173,6 +186,8 @@ const UI = (() => {
     Prefs.set('setup', true);
     panel(() => { });
     U.redo();
+    // A panel that is ready goes straight to its first picture; one that is not stays where the fix is named.
+    if (first && ok) go('create');
     if (next) await safe(next)();
   };
 
@@ -184,6 +199,8 @@ const UI = (() => {
       el('div', { id: 'lone', class: 'stack' }, el('h2', {}, t('Pictures without a preset')), el('div', { id: 'olist', class: 'cards' })),
       el('h2', {}, t('Snapshots')), el('div', { class: 'hint' }, t('Taken in this browser before every change to the presets.')), el('div', { id: 'snaps', class: 'stack' }))]);
     go('monitor'); stat();
+    // The hosted page adds what belongs to its connection (58-site.x.js).
+    if (U.more) U.more();
     Dev.on('si', stat); Dev.on('conn', stat); for (const k of ['presets', 'files']) Dev.on(k, () => { sig = 0; stat(); });
     Dev.on('live', throttle(l => led($('#live'), l.d), 60));
     addEventListener('pagehide', () => { Dev.trial.stop(1); });

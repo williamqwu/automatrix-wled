@@ -75,6 +75,11 @@ class Mock:
     def presets(self):
         return self.state()["presets"]
 
+    def upload(self, name, data):
+        """Store a file on the mock, as the page's own upload does."""
+        r = self.http.post(self.url + "/upload", files={"data": ("/" + name, data)}, timeout=10)
+        r.raise_for_status()
+
     def log(self, path=""):
         """Logged requests whose path contains `path`."""
         return [e for e in self.state()["log"] if path in e["path"]]
@@ -127,18 +132,23 @@ def report(browser, mock):
 
 @contextlib.contextmanager
 def session(page=None, fresh=False, build_page=True, query="", lang="en", size=(1280, 900), dark=False, mobile=False,
-            strict=True, store=None):
+            strict=True, store=None, init=None, path="/automatrix.htm", files=None):
     """Build the page, start the mock, open the page. Yields (browser, mock).
 
     page: serve this file instead of the built page (nothing is built then).
     lang: language stored before the page loads, so that tests do not depend on the system; None = leave it.
     store: more values for the page's localStorage (without the "am." prefix); values that exist are kept.
+    init: JavaScript that runs in every document before the page's own script; a function gets the mock.
+    path: the address on the mock that is opened.
+    files: {name: bytes} to store on the mock before the page opens; a function gets the mock and returns them.
     """
     if build_page and not page:
         build()
     mock = Mock(page, fresh)
     browser = None
     try:
+        for name, data in ((files(mock) if callable(files) else files) or {}).items():
+            mock.upload(name, data)
         browser = Browser(size=size, dark=dark, mobile=mobile)
         seed = {**({"lang": lang} if lang else {}), **(store or {})}
         if seed:
@@ -146,8 +156,10 @@ def session(page=None, fresh=False, build_page=True, query="", lang="en", size=(
             browser.cmd("Page.addScriptToEvaluateOnNewDocument", {"source":
                 f"try {{ for (const [k, v] of {json.dumps(pairs)}) if (localStorage.getItem(k) == null) "
                 "localStorage.setItem(k, v); } catch (e) {}"})
+        if init:
+            browser.cmd("Page.addScriptToEvaluateOnNewDocument", {"source": init(mock) if callable(init) else init})
         try:
-            browser.open(mock.url + "/automatrix.htm" + query)
+            browser.open(mock.url + path + query)
             yield browser, mock
             browser.pump(0.1)
             if strict:

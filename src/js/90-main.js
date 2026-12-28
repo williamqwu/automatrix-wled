@@ -9,14 +9,15 @@
     try { await Dev.init(); } catch (e) { return gate(t('Cannot reach a WLED device at {0}. Check the address and that the device is switched on.', link.host) + ' (' + e.message + ')'); }
     UI.start();
   }
-  // No device yet: say why and ask for the address. There is no default address.
+  // No device yet: say why and ask for the address. There is no default address. The hosted page has
+  // a first screen of its own (58-site.x.js).
   function gate(msg) {
+    if (UI.land) return UI.land(msg, connect);
     const inp = el('input', { value: api && api.base ? api.host : store.get('host', ''), required: true });
     $('#main').replaceChildren(el('form', { class: 'box', onsubmit: e => { e.preventDefault(); store.set('host', inp.value.trim()); connect(HttpLink(inp.value.trim())); } },
       el('h2', {}, t('Connect to your WLED device')), msg && el('div', { class: 'bad' }, msg),
       el('label', { class: 'f' }, el('span', {}, t('Address of the device (IP address or name)')), inp),
-      el('div', { class: 'row' }, el('button', { class: 'btn pri' }, msg ? t('Retry') : t('Connect')),
-        site && SerialLink.supported && UI.btn(t('Connect over USB'), UI.safe(async () => connect(await SerialLink.connect()))))));
+      el('div', { class: 'row' }, el('button', { class: 'btn pri' }, msg ? t('Retry') : t('Connect')))));
     inp.focus();
   }
   function boot() {

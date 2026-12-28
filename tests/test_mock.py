@@ -334,6 +334,11 @@ def run(m):
     check("fail_next fails once", upload("a.gif", pic).status_code == 500 and "a.gif" not in names() and upload("a.gif", pic).ok)
     m.set(fail_next={"path": "/json/cfg", "status": 503, "times": 2})
     check("fail_next with status and times", [get("/json/cfg").status_code for _ in range(3)] == [503, 503, 200])
+    whole = get("/json/fxdata").content
+    m.set(fail_next={"path": "/json/fxdata", "cut": True})
+    r = get("/json/fxdata")
+    check("fail_next cuts an answer short once", r.status_code == 200 and 0 < len(r.content) < len(whole) and whole.startswith(r.content)
+          and get("/json/fxdata").content == whole, len(r.content))
     m.set(free_blocks=1)
     i = js("/json/info")["fs"]
     r = [upload("b.gif", b"x" * 5000).status_code, upload("b.gif", b"x" * 4000).status_code, upload("c.gif", b"x" * 4000).status_code]
@@ -353,6 +358,14 @@ def run(m):
     get("/json/info")
     m.set(latency_ms=0)
     check("latency", 0.18 <= time.time() - t0 < 1)
+    m.set(drop_ws=1)
+    was = js("/json/state")["bri"]
+    a.drain()
+    a.send({"bri": 9})
+    quiet = a.next(lambda v: not isinstance(v, bytes), 0.4)
+    a.send({"bri": 11})
+    check("drop_ws ignores the next change on a socket without a word, then it listens again",
+          quiet is None and a.next(lambda v: v == {"success": True}, 2) is not None and js("/json/state")["bri"] == 11 != was, quiet)
     m.set(offline_ms=700)
     try:
         get("/json/info")

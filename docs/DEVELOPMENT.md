@@ -21,8 +21,10 @@ the result as a WLED preset. This file is the contract between the parts of the 
 ```
 src/index.html          page shell with the /*CSS*/ and /*JS*/ placeholders
 src/style.css           Flat 2.0 styles, light and dark
+src/site.css            styles that only the hosted ("site") build adds: its first screen, the sample mode
 src/js/NN-name.js       modules, concatenated in file-name order into one <script>
 src/js/NN-name.x.js     modules that are only part of the hosted ("site") build
+src/party/              the Party page: entry.html, index.html, style.css and js/NN-name.js (see "The Party page")
 tools/build.py          build core + site pages, check the storage budget, deploy
 tools/jsrun.py          headless-browser runner: unit tests, screenshots, eval
 tools/mock_wled.py      a fake WLED device for development and end-to-end tests
@@ -38,7 +40,9 @@ tests/unit/*.test.js    unit tests (run in headless Chrome/Edge)
 tests/test_mock.py      the mock against the measured device facts
 tests/test_devcheck.py  devcheck against the mock
 tests/e2e_lib.py        helpers for end-to-end tests: mock + built page + headless browser
-tests/test_e2e.py       end-to-end flows on the mock
+tests/test_e2e.py       end-to-end flows on the mock, and of the hosted page on a fake USB port
+tests/test_party.py     end-to-end flows of the Party page on the mock, with one and with two browsers
+tests/fake_serial.js    that fake port: a WLED device behind the Web Serial interface, with presets
 tests/fixtures/         sanitised device data
 tests/images/           generated test pictures (see tools/make_test_images.py)
 data/fingerprints.json  raw effect measurements from tools/fingerprint.py (44-fp.js is generated from it)
@@ -66,6 +70,7 @@ Modules and who they belong to:
 | `46-check.js` | `Check` | read-back: measures what a try-out really showed |
 | `47-cal.js` | `Cal` | calibration with a photo of the panel: test picture, reading the photo (experimental) |
 | `50-…` to `59-…` | `UI` | the interface |
+| `58-site.x.js` | `UI.land`, `UI.more`, `UI.seek` | what only the hosted page shows: its first screen, the sample mode, what its connection cannot do, presets by number over USB (site build only) |
 | `90-main.js` | – | start-up |
 
 ## Commands
@@ -73,15 +78,19 @@ Modules and who they belong to:
 ```
 python tools/build.py --sizes            build; prints per-file sizes; fails when core is over 10 blocks
 python tools/jsrun.py unit [name]        run unit tests
+                                         (what a page downloads during any browser test goes to tests/out/downloads,
+                                         or to the folder AUTOMATRIX_DOWNLOADS names, not to your Downloads folder)
 python tools/jsrun.py shot URL out.png   screenshot (--size WxH --dark --mobile --full --eval "js")
 python tools/build.py --serve            build, then serve the hosted page at http://localhost:8765/ (for Web Serial)
 python tools/mock_wled.py --port 8137    fake device; serves the built page at /automatrix.htm
 python tests/test_mock.py                mock self-test
 python tests/test_e2e.py                 end-to-end flows on the mock
-python tools/devcheck.py --host <device-ip>          read-only check of a real device
-python tools/devcheck.py --host <device-ip> --write  also a save/verify/delete round trip (cleans up)
+python tests/test_party.py [name…]       end-to-end flows of the Party page on the mock
+python tools/build.py --deploy --party --host <device>   upload the pages, the complete Party page too
+python tools/devcheck.py --host <device>          read-only check of a real device
+python tools/devcheck.py --host <device> --write  also a save/verify/delete round trip (cleans up)
 python tools/check_privacy.py            must report nothing before a commit
-python tools/check_i18n.py               translation coverage
+python tools/check_i18n.py               translation coverage (--src src/party for the Party page)
 ```
 
 There is no Node.js. Python 3.10 with `requests`, `websocket-client`, `aiohttp`, `Pillow`, `numpy`.
@@ -110,7 +119,7 @@ There is no Node.js. Python 3.10 with `requests`, `websocket-client`, `aiohttp`,
    only through its interfaces. Do not paste firmware source, UI source or its metadata strings.
 6. **No private data.** No IP addresses, MAC addresses, host names, user names or absolute paths in any
    committed file. Scripts take the device address from `--host` or `AUTOMATRIX_HOST`. Docs write
-   `<device-ip>`. `backup/` and `report/` are private and git-ignored; never copy from them into
+   `<device>` for the address and `wled-<xxxxxx>.local` for the name WLED gives a controller. `backup/` and `report/` are private and git-ignored; never copy from them into
    committed files except derived, sanitised facts.
 7. **Size is a feature.** The core page must stay within 10 blocks = 40,960 bytes gzip. Write compact
    code: short private names, shared helpers, no dead code, no defensive branches for cases that cannot
@@ -180,6 +189,26 @@ ctx   = {                      from Dev.ctx(); everything the pure stages need t
   the mixed result, which is what `Check` measures. Five pictures with about fifteen recipes each gave:
   every recipe of the relevant tier at `like` ≥ 0.78 and `kept` ≥ 0.41; the recipes that visibly buried
   the picture at `like` ≤ 0.46 or `kept` ≤ 0.32. The thresholds 0.5 and 0.35 sit between.
+- **Long JSON answers are sometimes cut short.** About one request in four for `/json/fxdata` (9.2 KB)
+  came back with HTTP 200 and only the first 5.5 or 8.3 KB; `/json`, `/json/cfg` and `presets.json`
+  (5.6 KB at most) never did in fifteen requests each. `api.json` asks again when an answer cannot be
+  read. The mock does the same on request: `{"fail_next": {"path": "/json/fxdata", "cut": true}}`.
+- **Pixel writes through the WebSocket** (what the Party page does). One message is on the LEDs about
+  30 ms later. Messages 10 ms apart are all applied, also in groups of five every 60 ms; 120 messages
+  without a pause were all dropped. The device answers only some messages (`{"success":true}`; none
+  above about 50 messages a second or while a state report is due), so an answer cannot be used to pace
+  the sender, and a message it cannot read is dropped with `{"error":9}`. Two to six connections that
+  each send a message every 30 ms were all served, with at least 88 KB of heap left. Writing the same
+  layers again does not clear a frozen pixel layer. Over USB, pixel messages 10 ms apart are applied too.
+  Even so about one message in a thousand of a fast scribble (some 90 messages in a second) never
+  showed on the LEDs, with no error from the device: a sender has to repeat what matters.
+- **A plain file wins over its gzipped twin.** With `party.htm` and `party.htm.gz` both on the device,
+  `/party.htm` is the plain file. A file of 483 bytes did not change `info.fs.u`.
+- **An effect over a picture** (a third segment with `bm` 16) hides every picture pixel it lights with
+  anything but exact black, so most effects hide a drawing for good or hardly touch it. Of the fifty 2D
+  effects that do not follow sound, six let every pixel of a 32-LED drawing show between one and nine
+  tenths of the time and change it several times a second: Lissajous, PS Attractor, DNA Spiral,
+  PS Impact, Drift Rose and Game Of Life.
 - **Presets.** `presets.json` is rewritten as a whole. Maximum id 250. The Image effect shows a GIF
   whose file name is the segment name `n`. Look effects up by name (`Dev.fxId('Image')`), never by number.
 
@@ -428,9 +457,44 @@ the recipes for the chosen one. A recipe is saved with `min(Motion.bri(…), fit
 playlist gets the brightness its own recording fits. In a batch every picture is tried with its first
 recipe and measured before it is saved.
 
+What the user reads of it stands next to the Save button and starts with the verdict in plain words
+(the picture stays clear, the effect was toned down, the effect still covers or darkens the picture),
+followed by the figures and where they come from: the frames the panel sent back. A recipe that was
+played without a frame coming back (another page has the live view) says that it was not measured.
+
 ### 50-… UI and 90-main.js
 See "Interface" below. Flows that are easy to miss when reading the code:
 
+- **The hosted page** (`58-site.x.js`, `src/site.css`). The core modules call two hooks that only exist
+  in the site build. `UI.land(msg, connect)` is the first screen, in the place of the core page's
+  question for an address: what the page is for, a picture next to what the panel makes of it (drawn
+  and reduced in the page, so no picture file is carried), and the ways to use it with what each can
+  do, the page on the device first. It links to the repository (the README's `Quick start` and `Ways
+  to connect`, the latest release) and to the Party page. `UI.more()` runs once the interface is up.
+  It puts a line above the views that says what the connection cannot do (USB, https without a
+  socket, or no panel at all), with a way back to the first screen, adds the link to Party to the
+  top bar, and over USB adds `Preset by number` to the side panel. A core page has neither hook and
+  pays two short tests for them.
+- **The sample mode** (`Demo` in `58-site.x.js`). `Try it with this sample` connects a stand-in link:
+  it answers the requests of start-up from the bundled effect list, plays nothing and keeps nothing.
+  The steps work on it as on a panel. What would claim a panel is taken out: the side panel, Monitor,
+  the try-out and its read-back (`Dev.grab` gives no frames), and the preset number. Save goes through
+  `link.savePixels`, which here hands the 16×16 picture to the browser as a GIF and returns the
+  sentence that says so; Create shows a string that `savePixels` returns in the place of its own
+  message. The stand-in answers the set-up questions for nobody: the flag that they were asked is
+  put back after start-up.
+- **Over USB a number that holds a preset is not replaced unasked.** The list cannot be read, so the
+  site wraps `link.savePixels`: it asks for the preset by its number first (which shows it, when
+  there is one) and saves over it only after the user said so.
+- **A batch** (`batch` in `55-create.js`). Several pictures at once do not pass through the steps on
+  the screen: the steps are hidden, and a box shows which picture is being worked on, a bar, and a
+  card for each picture with the preset it became or the reason it did not. Each picture is loaded,
+  tried with its first recipe, measured and saved. Whether it was saved is read from the device, not
+  from the answer to the request: the preset list is loaded again and the new number is the
+  picture's, so a save whose answer was lost still counts and one that failed half-way does not. The
+  playlist is made of the presets that exist and is found again by its name, so going on after a
+  stop or a failure (`Go on with the rest`) rewrites the same playlist instead of making a second
+  one. A device that stopped answering ends the batch; `Cancel` ends it after the current step.
 - **Calibrate with a photo** (`47-cal.js`, `57-cal.js`, experimental). Settings shows `Cal.pattern`
   on the panel (four coloured corner markers, twelve single grey dots, a dark middle; about 215 mA of
   LED current at full brightness) and asks for a photo of it. `Cal.read(img, W, H)` finds the markers
@@ -451,6 +515,67 @@ See "Interface" below. Flows that are easy to miss when reading the code:
 - **The second round after saving.** `Dev.verify()` reads the device's own current estimate. When it is
   pegged at the limit (single preset, not a playlist), the Create view steps the brightness down on the
   panel until the limiter lets go and stores that brightness in the preset.
+
+### The Party page
+
+`src/party/` is a second page that shares the lower layers with the main one. `build.py` makes it from
+the modules of `src/js` that `PARTY_COMMON` names (util, i18n, GIF, link, device, power, the Chinese
+texts of those, Analyze, Reduce, Tune, Motion, FP) followed by `src/party/js/*.js`, and writes it four
+times: `dist/party.htm(.gz)`, the complete page for the device (budget `PARTY_BLOCKS` = 14 blocks, now
+14); `dist/site/party-<VERSION>.js`, the same as one script for the hosted site; `dist/online/party.htm`,
+the entry page for the device, which loads that script and names its SHA-384 hash (at most 512 bytes,
+so it takes no block); and `dist/site/party.html`, the hosted page, which adds the USB link. Because
+the entry page of a release pins the script by hash, a released script must stay as it is: the workflow
+keeps the scripts of all releases on the hosted site and refuses a release whose script is not there.
+User documentation: [PARTY.md](PARTY.md).
+
+| File | Global | Purpose |
+| --- | --- | --- |
+| `60-board.js` | `Board` | the drawing: strokes, cells, undo, replay, coarse blocks for the reveal; pure |
+| `61-rules.js` | `Rules` | what the panel shows of a drawing under a rule card; pure |
+| `62-words.js` | `Words` | word lists by level, effect hints for light charades, the seeded series for a passcode; pure |
+| `63-qr.js` | `QR` | QR code for a short text: byte mode, level L, versions 1 to 5; pure |
+| `64-stage.js` | `Stage` | the panel during a party: layers, pixel writes, brightness, give-back, shared panel |
+| `66-party.js` | `Party` | the page: board, modes, rule state, the one button, timer, score |
+| `67-light.js` | adds to `Party` | light charades |
+| `68-extras.js` | adds to `Party` | Options, drawings of tonight, photos and emoji to guess |
+| `69-phones.js` | adds to `Party` | several phones: the invitation, halves, passcode |
+| `80-zh.js` | – | Chinese texts |
+| `90-main.js` | – | start-up: style, frame, the way to the device |
+
+What is easy to miss when reading the code:
+
+- **Next can be taken back.** `next()` keeps the game as it was (`last`: the whole of `Party.game` as
+  text, and whether the drawing went to the drawings of tonight) until the next stroke, a change in
+  Options or a set of pictures to guess. `Undo` between two drawings puts it back: board, panel, word,
+  score, and the drawing leaves the list again. Not for light charades and pictures to guess.
+- **The word is covered** (`hid`) from `Next` on and whenever Options, the drawings or the phones
+  dialog open, until it is tapped. A tap on a covered word shows it; a tap on a shown word changes it.
+- **An invitation carries the role.** The address in the QR code ends in `?s=<half>&c=<passcode>`
+  once the host has chosen how the panel is shared. `Party.start` takes both from the address, once,
+  and removes them from it, so that loading the page again does not reset the place in the words.
+- **Stage owns the panel.** `Stage.enter()` remembers what the panel shows (`party.keep` in the
+  browser's storage, so that a reloaded page can still give it back), sets up segment 0 (effect or
+  plain colour behind), segment 1 (the picture, frozen, `bm` 16) and, when asked, segment 2 (an effect
+  over the picture), and removes the other segments. `Stage.leave()` applies the remembered preset or
+  state again. Nothing is written to the device's storage.
+- **The picture is true in the page.** `Stage.paint(px)` sets what should show; a loop sends the
+  difference to what was sent before, as pixel lists of at most 60 colours, one round every 30 ms with
+  10 ms between messages. Nothing is read back and no answer is waited for. 0.4 s after the panel
+  came to rest the layers, the brightness and the whole picture are sent once more, and again 1.6 s
+  later, which makes up for anything the device dropped. A new socket or a restart of the device (its
+  uptime went back) sends everything again too.
+- **Brightness.** `Power.fit` for the picture and the layers around it, with 8 % to spare, and never
+  above what 80 LEDs in one colour would get (`Stage.cap`); within one drawing it only goes down. A
+  shared panel has the one fixed value for 128 LEDs in one colour, which every phone works out alike.
+- **A shared panel.** Phones do not talk to each other. A guest (`Stage.guest`: another page set the
+  panel up) writes only its own pixels and never clears those of others; a half is cleared with black
+  pixels, the whole panel only by the page that began.
+- **Light charades and heavy interference** let the firmware play an effect at a brightness that fits
+  the current limit by the effect's fingerprint (`FP[name][5]`, times 1.7 for brighter colours). On the
+  device that came out at about twice the firmware's own estimate, which is the safe side.
+- **Rule cards** change what `view()` hands to the stage, never the drawing: `Rules.lamp`, `recent`
+  and `fall` are pure functions of the picture and of when each cell was drawn.
 
 ## Interface
 
@@ -477,7 +602,7 @@ Screens:
    name, one status line (storage in blocks, current against the limit, connection), links `WLED ↗`
    and `PixelForge ↗`, `Settings`.
 2. **Side panel**: live LED preview, power button, brightness slider, what is showing now.
-3. **Monitor** (the start view, `52-monitor.js`): one health line that names the most important problem
+3. **Monitor** (the start view, except right after the first-run questions; `52-monitor.js`): one health line that names the most important problem
    first with a link to the WLED page that fixes it (connection lost, failed start-up checks, low
    memory, the limiter holding the picture, weak Wi-Fi, low refresh rate), otherwise "Running well".
    Eight tiles: refresh rate, current (bar against the limit, what is left for the LEDs, share of the
@@ -486,23 +611,32 @@ Screens:
    list (at most 60, newest first) and the device's details. History and events are collected on
    every state update whichever view is open; drawing happens only while the view is visible.
 4. **Create**: drop zone (drag a picture or a folder, paste, file dialog, `Choose a folder`; several
-   pictures at once start a batch), then
+   pictures at once start a batch, which has a box of its own in the place of the steps, see "A
+   batch" above), then what will be saved, which stays in view while the steps scroll: the picture
+   as the panel shows it, preset name and `Save preset`, the choices made (style · candidate ·
+   effects), what was read back for the chosen recipe, and the size of the file. Below it
    three steps shown as `1 Reduce`, `2 Tune`, `3 Motion`:
    - *Reduce*: source with a movable/zoomable square crop; five style cards with LED previews, the
      default preselected; a plain sentence when the picture will not be recognisable.
-   - *Tune*: three candidate cards (Standard, High contrast, Power saver); sliders Brightness, Contrast,
-     Saturation, Dark cutoff for fine tuning; `Estimated current: 410 mA of 850 mA`.
+   - *Tune*: three candidate cards (Standard, High contrast, Power saver); sliders Picture brightness,
+     Contrast, Saturation, Dark cutoff for fine tuning; `Estimate for this picture: 410 mA of 850 mA`.
+     Three figures in milliamperes can be on the screen, and each says what it is: `Now` in the status
+     line (what the panel draws at this moment), this estimate, and the peak of a try-out in the
+     read-back. The slider in the side panel is `Panel brightness`.
    - *Motion*: recipe cards for the relevant tier, each with one sentence why; they are played on the
      panel one after another and recorded into small animated previews; a collapsed row "N more that
-     are close"; one line with what was read back for the chosen recipe (see 46-check.js); tick two or
-     more to make a playlist (seconds per effect, default 30).
-   - *Save*: preset name, `Save preset`. Every stage has a default, so a user can drop a picture and
-     press Save without touching anything else. Changing a stage recomputes the later ones.
-5. **Presets**: cards with thumbnails; click shows it on the panel; `Edit` (loads the preset's own
+     are close"; tick two or more to make a playlist (seconds per effect, default 30).
+   Every stage has a default, so a user can drop a picture and press Save without touching anything
+   else. Changing a stage recomputes the later ones.
+5. **Presets**: cards with thumbnails, or with what the preset is when it has no picture (the name
+   of its effect, a playlist and how many presets it plays); `Show` puts it on the panel and reads
+   `Showing now` for the one that is on; deleting names the playlists that use the preset and says
+   when the panel starts with it; `Edit` (loads the preset's own
    picture from the device into the steps, starting on the effect the preset has now; saving writes
    the same preset and the same file), `Replace picture` and `Delete`; everything else is a link to
    the stock UI. Pictures on the device without a preset, with `Make a preset`. Snapshots with
-   `Roll back`.
+   `Roll back`, which names the presets whose picture is no longer on the device afterwards.
 6. **Settings** (dialog): language, front plate (Grid / Soft), power source and current limit
-   (with `Apply limit`), set-up check with the orientation test picture, `Calibrate with a photo`,
+   (with `Apply limit`), set-up check with the orientation test picture (folded to one line while
+   every check passes), `Calibrate with a photo`,
    backup and restore, `Remove unused pictures`, version and licence.

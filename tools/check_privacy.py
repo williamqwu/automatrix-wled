@@ -16,8 +16,8 @@ Rules
     host    .local names and wled-... device names
     home    home-directory paths that contain a user name
     email   e-mail addresses other than noreply addresses
-    cjk     Chinese, Japanese or Korean characters, except string arguments of I18N.add( in src/js/*.js
-            and in the built pages
+    cjk     Chinese, Japanese or Korean characters, except string arguments of I18N.add( in src/js/*.js,
+            in src/party/js/*.js and in the built pages and scripts
     deny    words from --deny and from the untracked file .privacy-deny (one per line, # starts a comment);
             case is ignored and only whole words match, so a short name does not hit longer words
 Binary files are skipped. Images are listed for review by eye: look for private content and metadata.
@@ -30,7 +30,9 @@ from check_i18n import dictionary_ranges, tokens
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DENY_FILE = ".privacy-deny"
-BUILT = ["dist/automatrix.htm", "dist/automatrix-zh.js", "dist/site/index.html"]
+with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as _f:
+    BUILT = ["dist/automatrix.htm", "dist/automatrix-zh.js", "dist/site/index.html", "dist/party.htm", "dist/site/party.html",
+             f"dist/site/party-{_f.read().strip()}.js", "dist/online/party.htm"]
 IMAGES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif", ".heic", ".tif", ".tiff")
 
 # Written as tuples so that this file does not trip its own rule.
@@ -112,7 +114,7 @@ def scan_text(name, text, deny):
     hits = list(CJK.finditer(text))
     if hits:
         allowed = []
-        if fnmatch.fnmatch(name, "src/js/*.js"):
+        if fnmatch.fnmatch(name, "src/js/*.js") or fnmatch.fnmatch(name, "src/party/js/*.js"):
             allowed = list(dictionary_spans(text))
         elif name in BUILT and name.endswith(".js"):
             allowed = list(dictionary_spans(text))
@@ -168,7 +170,7 @@ def self_test():
         ("deny", "x" + zh + "x"),
     ]
     good = [
-        "127.0.0.1 0.0.0.0 192.0.2.7 198.51.100.7 203.0.113.7 http://<device-ip>/edit",
+        "127.0.0.1 0.0.0.0 192.0.2.7 198.51.100.7 203.0.113.7 http://<device>/edit http://wled-<xxxxxx>.local/",
         "172.32.0.1 8.8.8.8 version 10.0.26300.1 and 1.2.3",
         "aabbccddeeff aa:bb:cc:dd:ee:ff 00:00:00:00:00:00 202612250149",
         "123e4567-e89b-12d3-a456-426614174000",

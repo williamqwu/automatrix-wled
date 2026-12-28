@@ -1,6 +1,12 @@
-# Builds the page, runs the tests, keeps the file to upload as an artifact and, on the default
+# Builds the pages, runs the tests, keeps the files to upload as an artifact and, on the default
 # branch, publishes the hosted version to GitHub Pages (Settings > Pages > Source: GitHub Actions).
 # A tag v<VERSION> makes a release with the files to upload: git tag v0.1.0 && git push origin v0.1.0
+#
+# The Party entry page of a release (party.htm) loads party-<VERSION>.js from the hosted site and lets
+# the browser check it against a hash. So a released script must never change:
+# - the hosted site serves the scripts of all releases as they were released, whatever is built later;
+# - a release is only made once the hosted site serves the script that its entry page asks for. Push
+#   the commit to the default branch first, then the tag.
 name: build
 on:
   push:
@@ -21,16 +27,34 @@ jobs:
       - run: python tools/check_privacy.py
       - run: python tools/build.py --sizes
       - run: python tools/check_i18n.py
+      - run: python tools/check_i18n.py --src src/party
       - run: python tools/jsrun.py unit
       - run: python tests/test_mock.py
       - run: python tests/test_devcheck.py
       - run: python tests/test_e2e.py
+      - run: python tests/test_party.py
       - uses: actions/upload-artifact@v7
         with:
           name: automatrix
           path: |
             dist/automatrix.htm.gz
             dist/automatrix-zh.js.gz
+            dist/party.htm.gz
+            dist/online/party.htm
+            dist/site/party-*.js
+      - name: Party scripts of earlier releases, as they were released
+        if: github.ref_name == github.event.repository.default_branch && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh release list --limit 100 --json tagName --jq '.[].tagName')
+          for tag in $tags; do
+            names=$(gh release view "$tag" --json assets --jq '.assets[].name | select(test("^party-.*[.]js$"))')
+            for name in $names; do
+              gh release download "$tag" --pattern "$name" --dir dist/site --clobber
+              echo "kept $name of $tag"
+            done
+          done
       - uses: actions/upload-pages-artifact@v5
         if: github.ref_name == github.event.repository.default_branch && github.event_name == 'push'
         with:
@@ -66,9 +90,19 @@ jobs:
         run: |
           awk -v v="$(cat VERSION)" '/^## \[/ { on = index($0, "[" v "]") > 0; next } on' CHANGELOG.md > notes.md
           test -s notes.md
+      - name: The hosted site must serve the Party script this release's entry page asks for
+        run: |
+          url=$(grep -o 'https://[^"]*/party-[^"]*[.]js' dist/online/party.htm)
+          for i in $(seq 30); do
+            if curl -fsSL "$url" -o hosted.js && cmp -s hosted.js "dist/site/${url##*/}"; then exit 0; fi
+            sleep 10
+          done
+          echo "$url is not the script of this build. Push this commit to the default branch, wait for the pages job, then run this job again."
+          exit 1
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "$GITHUB_REF_NAME" dist/automatrix.htm.gz dist/automatrix-zh.js.gz
+          dist/party.htm.gz dist/online/party.htm dist/site/party-*.js
           --title "Automatrix for WLED ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag

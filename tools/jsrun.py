@@ -14,8 +14,9 @@ browser that is driven from Python. Needs the `requests` and `websocket-client` 
 
 Unit test files
     A test file is plain JS. The first lines may say which sources to load, in order:
-        // @load 00-util.js 10-gif.js
-    Without that line every src/js file whose name starts below 50 is loaded (no UI, no main).
+        // @load 00-util.js 10-gif.js party/js/60-board.js
+    A name is a file in src/js; one with a slash is a path below src. Without that line every src/js
+    file whose name starts below 50 is loaded (no UI, no main).
     Available in tests:
         test(name, fn)            fn may be async
         ok(cond, msg)  eq(a, b, msg)  near(a, b, eps, msg)
@@ -27,6 +28,9 @@ Unit test files
 Use from Python
     from jsrun import Browser
     b = Browser(); b.open(url); b.eval("1+1"); b.screenshot("x.png"); b.close()
+
+What a page downloads while it is driven from here (a backup, a picture) is written to tests/out/downloads,
+or to the folder that AUTOMATRIX_DOWNLOADS names, and not to the Downloads folder of the user.
 """
 import base64, glob, json, mimetypes, os, re, shutil, subprocess, sys, tempfile, time
 
@@ -34,6 +38,7 @@ import requests
 import websocket
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOWNLOADS = os.path.abspath(os.environ.get("AUTOMATRIX_DOWNLOADS") or os.path.join(ROOT, "tests", "out", "downloads"))
 CANDIDATES = [
     os.environ.get("AUTOMATRIX_BROWSER") or "",
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -85,6 +90,10 @@ class Browser:
         self.events = []
         for m in ("Page.enable", "Runtime.enable", "DOM.enable"):
             self.cmd(m)
+        # What a page downloads (a backup, a picture) goes to a folder of the tests, never to the
+        # Downloads folder of whoever runs them.
+        os.makedirs(DOWNLOADS, exist_ok=True)
+        self.cmd("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": DOWNLOADS})
         self.view(size[0], size[1], mobile)
         # Always set, so that the result does not depend on the appearance of the computer the tests run on.
         self.dark(dark)
@@ -245,7 +254,8 @@ def unit_page(test_path):
     else:
         names = [os.path.basename(f) for f in sorted(glob.glob(os.path.join(ROOT, "src", "js", "*.js")))
                  if os.path.basename(f)[:2].isdigit() and int(os.path.basename(f)[:2]) < 50]
-    mods = "\n".join(open(os.path.join(ROOT, "src", "js", n), encoding="utf-8").read() for n in names)
+    mods = "\n".join(open(os.path.join(ROOT, "src", *(n.split("/") if "/" in n else ("js", n))), encoding="utf-8").read()
+                     for n in names)
     files = {}
     if re.search(r"\b(img|blob)\(", src):
         for f in sorted(glob.glob(os.path.join(ROOT, "tests", "images", "*"))):

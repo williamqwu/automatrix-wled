@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright The Automatrix Authors
+// Chinese for the sentences of the helper, connection and device layers (00 to 35). They are apart from
+// the interface's own, so that another page built on these layers can take them along.
+I18N.add({
+  'OK': '确定',
+  'Cancel': '取消',
+  'Restore': '恢复',
+  '{0} answered HTTP {1}': '{0} 返回了 HTTP {1}',
+  'The device did not answer in time': '设备没有及时应答',
+  'WLED {0}': 'WLED {0}',
+  'WLED {0} is too old. Version 16.0 or later is needed.': 'WLED {0} 太旧，需要 16.0 或更新的版本。',
+  '2D matrix is set up': '已配置二维矩阵',
+  'The 2D matrix is not set up in WLED.': 'WLED 里还没有配置二维矩阵。',
+  'Matrix is 16×16': '矩阵为 16×16',
+  'The matrix is {0}×{1}. Only 16×16 is tested.': '矩阵是 {0}×{1}。只测试过 16×16。',
+  'Image effect is available': 'Image 效果可用',
+  'This firmware has no Image effect, so it cannot show pictures.': '这个固件没有 Image 效果，显示不了图片。',
+  'Current limit {0} mA': '电流上限 {0} mA',
+  'The current limiter is off. Set a limit that matches your power supply.': '电流限制没有打开。请按你的电源设一个上限。',
+  '{0} of {1} storage blocks free': '存储 {1} 格，空闲 {0} 格',
+  'Storage is almost full: {0} of {1} blocks free.': '存储空间快满了：{1} 格里只剩 {0} 格。',
+  'Preset {0}': '预设 {0}',
+  'All 250 preset slots are in use': '250 个预设位置都已用完',
+  'Backup of {0} with {1} files': '{0} 的备份，共 {1} 个文件',
+  'Restore from backup': '从备份恢复',
+  'Restore {0} pictures (same names are replaced)': '恢复 {0} 张图片（同名的会被覆盖）',
+  'Restore all presets (replaces presets.json)': '恢复全部预设（覆盖 presets.json）',
+  'Restore presets?': '恢复预设？',
+  'This file holds {0} presets. It replaces every preset on the device.': '这个文件里有 {0} 个预设，会覆盖设备上的全部预设。',
+  'This is not a JSON file': '这不是 JSON 文件',
+  'Not a backup made by this page and not a presets.json': '这不是本页面做的备份，也不是 presets.json',
+  'Not enough storage on the device. Remove unused pictures first.': '设备存储空间不够。请先清理没用到的图片。',
+  'The picture did not arrive intact. No preset was changed.': '图片没有完整传到设备。预设没有改动。',
+  'The device did not keep preset {0}': '设备没有存下预设 {0}',
+});

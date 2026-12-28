@@ -73,7 +73,7 @@
       tile(t('Uptime'), (up > 86399 ? t('{0} d', up / 86400 | 0) + ' ' : '') + t('{0} h {1} min', up / 3600 % 24 | 0, up / 60 % 60 | 0), '', /^19/.test(i.time) ? t('The device has no clock time') : i.time),
       tile(t('Storage'), u.used, t('of {0} blocks', u.total), api.caps.files ? t('{0} free · {1} files', u.free, Dev.files.length) : '', u.free < 10, 0, u.total ? u.used / u.total : -1),
       tile(t('On the panel'), live ? lit : '–', t('of {0} lit', l.count), U.now() + (live ? ' · ' + t('average output {0} % · brightness {1}', Math.round(sum / d.length / 2.55), s.bri) : '')),
-      tile(t('Preview stream'), live ? Math.round(live.fps) : '–', 'fps', live ? t('Pages connected: {0}', i.ws) : none ? t('No picture: another page may have taken it') : '', none)]);
+      tile(t('Preview stream'), live ? Math.round(live.fps) : '–', 'fps', live ? t('Pages connected: {0}', i.ws) : none ? t('No picture: another page may have taken it') : t('Waiting for the first picture'), none)]);
     kv($('#log'), L);
     kv($('#about'), [[t('Firmware'), 'WLED ' + i.ver + ' ' + i.cn + ' (' + i.vid + ') · ' + i.arch], [t('LEDs'), l.count + ' · ' + Dev.W() + '×' + Dev.H()],
       [t('Boot preset'), l.bootps ? '#' + l.bootps + ' ' + ((Dev.presets[l.bootps] || {}).n || '') : t('none')],

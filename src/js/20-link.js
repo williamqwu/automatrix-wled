@@ -37,7 +37,15 @@ function HttpLink(host) {
     chain = p.catch(() => { });
     return p;
   }
-  link.json = async p => (await http(p)).json();
+  // Now and then the device sends only the first part of a long answer and says nothing of it (seen on
+  // WLED 16.0.1 with the effect details, in one request of four). What cannot be read is asked again,
+  // up to five times.
+  link.json = async p => {
+    for (let i = 0; ; i++) {
+      const r = await http(p);
+      try { return await r.json(); } catch (e) { if (i > 4) throw e; }
+    }
+  };
   link.blob = async p => (await http(p)).blob();
   link.post = async o => (await http('/json/state', { method: 'POST', body: JSON.stringify(o) })).json();
   link.cfg = async o => (await http('/json/cfg', { method: 'POST', body: JSON.stringify(o) })).json();
@@ -50,13 +58,16 @@ function HttpLink(host) {
   link.last = o => fetch(base + '/json/state', { method: 'POST', body: JSON.stringify(o), keepalive: true, ...(secure ? { targetAddressSpace: 'local' } : {}) }).catch(() => { });
   // Small frequent changes (sliders) go through the socket when there is one.
   link.send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); else link.post(o).catch(() => { }); };
+  // Is the socket open? And link.up counts how often one was opened: what went into an earlier one
+  // shortly before it broke may never have arrived.
+  link.fast = () => !!ws && ws.readyState === 1;
 
   function socket() {
     if (!on || secure) return;
     let s;
     try { s = new WebSocket('ws://' + host + '/ws'); } catch (e) { return; }
     s.binaryType = 'arraybuffer'; ws = s;
-    s.onopen = () => s.send('{"lv":true}');
+    s.onopen = () => { link.up = (link.up || 0) + 1; if (on && on.live) s.send('{"lv":true}'); };
     s.onmessage = ev => {
       link.seen = Date.now();
       if (typeof ev.data === 'string') {
@@ -67,7 +78,7 @@ function HttpLink(host) {
       }
       // Live view frame: 'L', version, [w, h,] then RGB triplets in matrix order.
       const u = new Uint8Array(ev.data);
-      if (u[0] !== 76) return;
+      if (u[0] !== 76 || !on.live) return;
       const two = u[1] === 2, off = two ? 4 : 2, w = two ? u[2] : (u.length - 2) / 3 | 0, h = two ? u[3] : 1;
       if (u.length < off + w * h * 3) return;
       liveT = Date.now();
@@ -76,6 +87,8 @@ function HttpLink(host) {
     s.onclose = () => { if (ws === s) { ws = null; if (on) setTimeout(socket, 2500); } };
     s.onerror = () => { try { s.close(); } catch (e) { /* already closed */ } };
   }
+  // h.si gets the device's reports. h.live, when given, gets the live view; a page that does not look
+  // at it leaves the device more time for everything else.
   link.open = h => {
     on = h; socket();
     timer = setInterval(() => {
@@ -83,7 +96,7 @@ function HttpLink(host) {
         ws.send('{"v":true}');
         // The firmware serves one live client; ask again when another page took the stream, but only
         // while this page is the one being looked at.
-        if (!document.hidden && Date.now() - liveT > 3000) ws.send('{"lv":true}');
+        if (on.live && !document.hidden && Date.now() - liveT > 3000) ws.send('{"lv":true}');
       } else link.json('/json/si').then(on.si, () => { });
     }, 2500);
   };

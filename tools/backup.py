@@ -3,7 +3,7 @@
 # Copyright The Automatrix Authors
 """Back up everything a WLED device lets us read. Read-only: nothing on the device is changed.
 
-    python tools/backup.py --host <device-ip>    # writes backup/<timestamp>/
+    python tools/backup.py --host <device>    # writes backup/<timestamp>/
 
 The environment variable AUTOMATRIX_HOST can be set instead of --host.
 
@@ -54,7 +54,7 @@ def main():
     ap.add_argument("--out", help="output directory (default: backup/<timestamp>)")
     args = ap.parse_args()
     if not args.host:
-        ap.error("no device address: pass --host <device-ip> or set AUTOMATRIX_HOST")
+        ap.error("no device address: pass --host <device> or set AUTOMATRIX_HOST")
     # File names on the device may not be printable in the console's encoding.
     sys.stdout.reconfigure(errors="backslashreplace")
 
