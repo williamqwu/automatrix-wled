@@ -1327,19 +1327,26 @@ def fits_a_phone():
             # Measured at the size of the labels: some fonts set small letters wider apart than large ones.
             spread = b.eval("(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '700 14px ' + getComputedStyle(document.body).fontFamily;"
                             " return Math.max(0, (4.13 * 14 - c.measureText('Orange').width) / (6 * 14)); })()")
+            # The header too: the title with its dot, both scores, the clock and Options on one line. On a second
+            # line the dot would take its height from the board.
             for em in (0, spread):
-                out, sw = b.eval("""(em => {
-                    const all = [...document.querySelectorAll('#acts .btn')], set = v => all.forEach(e => { e.style.letterSpacing = v; });
+                out, sw, head = b.eval("""(em => {
+                    const all = [...document.querySelectorAll('#acts .btn')], wide = [...all, ...document.querySelectorAll('header > *')],
+                        set = v => wide.forEach(e => { e.style.letterSpacing = v; });
                     set(em + 'em');
                     const out = all.filter(e => {
                         const r = document.createRange(), box = e.getBoundingClientRect();
                         r.selectNodeContents(e);
                         return [...r.getClientRects()].some(q => q.left < box.left - .5 || q.right > box.right + .5);
-                    }).map(e => e.textContent), sw = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth);
+                    }).map(e => e.textContent), sw = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+                        dev = document.querySelector('#dev'), high = s => document.querySelector(s).getBoundingClientRect().height,
+                        head = [dev.scrollWidth - dev.clientWidth, high('header') - high('#opt')];
                     set('');
-                    return [out, sw];
+                    return [out, sw, head];
                 })(%s)""" % em)
                 assert not out and sw <= w, f"at {w} px with the letters {em:.2f} em apart, labels stick out of their buttons: {out}; the page is {sw} px wide"
+                assert head[0] <= 0 and head[1] < 1, (f"at {w} px with the letters {em:.2f} em apart, the title and its dot are {head[0]} px wider than "
+                                                      f"their place and the header is {head[1]:.1f} px higher than its button")
             shot(b, f"party-{w}-{'dark' if dark else 'light'}")
             b.click("#opt")
             b.wait_for("document.querySelector('#dlg').open")
