@@ -362,10 +362,14 @@ def run(m):
     was = js("/json/state")["bri"]
     a.drain()
     a.send({"bri": 9})
-    quiet = a.next(lambda v: not isinstance(v, bytes), 0.4)
+    # The switch itself is broadcast like any change, up to a second after it was set: that is no answer.
+    # A word would be anything else, or a state with another brightness.
+    word = a.next(lambda v: not isinstance(v, bytes) and ("state" not in v or v["state"]["bri"] != was), 0.4)
+    lost = js("/json/state")["bri"] == was
     a.send({"bri": 11})
     check("drop_ws ignores the next change on a socket without a word, then it listens again",
-          quiet is None and a.next(lambda v: v == {"success": True}, 2) is not None and js("/json/state")["bri"] == 11 != was, quiet)
+          word is None and lost and a.next(lambda v: v == {"success": True}, 2) is not None
+          and js("/json/state")["bri"] == 11 != was, word)
     m.set(offline_ms=700)
     try:
         get("/json/info")
