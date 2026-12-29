@@ -1321,6 +1321,25 @@ def fits_a_phone():
             assert abs(r[2] - r[3]) < 1 and r[2] >= 250, f"the board at {w}x{h}: {r[2:]}"
             small = b.eval("[...document.querySelectorAll('#acts button, #opt')].filter(e => e.getBoundingClientRect().height < 36).map(e => e.id)")
             assert not small, f"buttons too small for a finger: {small}"
+            # Every label inside its button, in the font of this machine and in a wide one. Fonts differ from phone
+            # to phone, so the second look sets the letters apart until "Orange", the longest word in a row of five,
+            # is as wide as in DejaVu Sans Bold (4.13 em): the widest of the common fonts, and what a Linux runner has.
+            # Measured at the size of the labels: some fonts set small letters wider apart than large ones.
+            spread = b.eval("(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '700 14px ' + getComputedStyle(document.body).fontFamily;"
+                            " return Math.max(0, (4.13 * 14 - c.measureText('Orange').width) / (6 * 14)); })()")
+            for em in (0, spread):
+                out, sw = b.eval("""(em => {
+                    const all = [...document.querySelectorAll('#acts .btn')], set = v => all.forEach(e => { e.style.letterSpacing = v; });
+                    set(em + 'em');
+                    const out = all.filter(e => {
+                        const r = document.createRange(), box = e.getBoundingClientRect();
+                        r.selectNodeContents(e);
+                        return [...r.getClientRects()].some(q => q.left < box.left - .5 || q.right > box.right + .5);
+                    }).map(e => e.textContent), sw = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth);
+                    set('');
+                    return [out, sw];
+                })(%s)""" % em)
+                assert not out and sw <= w, f"at {w} px with the letters {em:.2f} em apart, labels stick out of their buttons: {out}; the page is {sw} px wide"
             shot(b, f"party-{w}-{'dark' if dark else 'light'}")
             b.click("#opt")
             b.wait_for("document.querySelector('#dlg').open")
